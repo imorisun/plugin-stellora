@@ -1,0 +1,15 @@
+/*
+ * 插件的样式入口。
+ *
+ * Halo 控制台不会替插件编译 Tailwind，所以插件需要自行引入。
+ * 这里只引入主题变量与工具类，不引入 preflight，避免影响控制台自身的页面。
+ * 页面统一使用 Halo 官方组件与常规 Tailwind 工具类，不覆盖组件默认样式。
+ */
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import './ui.css';
+
+/* 与 Halo 主题色保持一致（控制台注入的 RGB 值） */
+@theme {
+  --color-secondary: rgb(var(--colors-secondary, 15 118 110));
+}

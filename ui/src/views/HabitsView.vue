@@ -1,27 +1,17 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import {
-  VButton,
-  VDropdownItem,
-  VEntity,
-  VEntityField,
-  VLoading,
-  VPageHeader,
-  VSpace,
-  VStatusDot,
-  VTag,
-} from '@halo-dev/components'
+import { computed, onMounted, ref } from 'vue'
+import { VAlert, VButton, VLoading, VPageHeader, VPagination } from '@halo-dev/components'
 import RiAddLine from '~icons/ri/add-line'
+import RiDeleteBinLine from '~icons/ri/delete-bin-line'
+import RiPencilLine from '~icons/ri/pencil-line'
+import RiFileListLine from '~icons/ri/file-list-line'
 import RiRepeat2Line from '~icons/ri/repeat-2-line'
 import { stelloraApi } from '@/api/client'
 import type { Habit } from '@/api/types'
 import HabitEditingModal from '@/components/modals/HabitEditingModal.vue'
 import HabitLogModal from '@/components/modals/HabitLogModal.vue'
 import HabitLogsModal from '@/components/modals/HabitLogsModal.vue'
-import StListCard from '@/components/StListCard.vue'
-import StRowActions from '@/components/StRowActions.vue'
 import StSetupAlert from '@/components/StSetupAlert.vue'
-import StSyncHint from '@/components/StSyncHint.vue'
 import { confirmDelete, useAction } from '@/composables/useAction'
 import { usePagedList } from '@/composables/usePagedList'
 import { useStelloraStatus } from '@/composables/useStelloraStatus'
@@ -39,6 +29,14 @@ const logging = ref<Habit | null>(null)
 const logsHabit = ref<Habit | null>(null)
 const quickLogging = ref<string | null>(null)
 
+const achievedCount = computed(
+  () => items.value.filter((habit) => (habit.today_count ?? 0) >= (habit.daily_target || 1)).length,
+)
+
+const overallProgress = computed(() =>
+  items.value.length ? Math.round((achievedCount.value / items.value.length) * 100) : 0,
+)
+
 onMounted(() => {
   load().then(fetchList)
 })
@@ -50,6 +48,16 @@ function progress(habit: Habit): number {
 
 function unitLabel(habit: Habit): string {
   return habit.unit || '次'
+}
+
+function achieved(habit: Habit): boolean {
+  return (habit.today_count ?? 0) >= (habit.daily_target || 1)
+}
+
+function onPageChange({ page: nextPage, size }: { page: number; size: number }) {
+  page.value = nextPage
+  pageSize.value = size
+  fetchList()
 }
 
 function openCreate() {
@@ -115,79 +123,119 @@ async function onQuickLog(habit: Habit) {
         <template #icon>
           <RiAddLine />
         </template>
-        新建
+        新建习惯
       </VButton>
     </template>
   </VPageHeader>
 
   <VLoading v-if="!status" />
   <StSetupAlert v-else-if="!configured" />
-  <div v-else class="m-0 md:m-4">
-    <StSyncHint class="px-4 md:px-0">
-      「今日」数据来自 App 最近一次同步的快照；在 Halo 中记录的打卡会进入同步队列，App 同步后生效。
-    </StSyncHint>
-    <StListCard
-      v-model:page="page"
-      v-model:page-size="pageSize"
-      :loading="loading"
-      :error="error"
-      :total="total"
-      empty-title="暂无习惯"
-      empty-message="新建一个习惯，开始每天记录"
-      @refresh="fetchList"
-    >
-      <template #empty-actions>
-        <VButton type="secondary" @click="openCreate">新建习惯</VButton>
-      </template>
+  <div v-else class="ui-page">
+    <div class="ui-toolbar">
+      <span class="text-[13px] text-gray-700">
+        今日已达成
+        <span class="ui-num font-medium text-gray-900">{{ achievedCount }}</span>
+        <span class="text-gray-400">/</span>
+        <span class="ui-num">{{ items.length }}</span>
+      </span>
+      <div class="ui-bar w-[140px]">
+        <div class="ui-bar__fill" :style="{ width: `${overallProgress}%` }" />
+      </div>
+      <span class="flex-1" />
+      <span class="text-xs text-gray-400">
+        「今日」数据来自 App 最近一次同步，Halo 中的打卡会排队等待同步
+      </span>
+    </div>
 
-      <VEntity v-for="habit in items" :key="habit.id ?? habit.name">
-        <template #start>
-          <VEntityField :title="habit.name" :description="habit.note || undefined">
-            <template #extra>
-              <VStatusDot
-                v-if="(habit.today_count ?? 0) >= (habit.daily_target || 1)"
-                state="success"
-                text="今日已达成"
-              />
-            </template>
-          </VEntityField>
-        </template>
-        <template #end>
-          <VSpace>
-            <div class="flex items-center gap-2">
-              <div class="h-1.5 w-20 overflow-hidden rounded-full bg-gray-200">
-                <div
-                  class="h-full rounded-full transition-all"
-                  :class="progress(habit) >= 100 ? 'bg-green-500' : 'bg-secondary'"
-                  :style="{ width: `${progress(habit)}%` }"
-                />
-              </div>
-              <span class="text-xs text-gray-600">
-                {{ habit.today_count ?? 0 }} / {{ habit.daily_target || 1 }} {{ unitLabel(habit) }}
-              </span>
-            </div>
-            <span v-if="habit.reminder_time" class="text-xs text-gray-500">
-              {{ habit.reminder_time }} 提醒
+    <VAlert v-if="error" type="error" title="习惯加载失败" :description="error">
+      <template #actions>
+        <VButton size="sm" @click="fetchList">重试</VButton>
+      </template>
+    </VAlert>
+
+    <div v-if="loading" class="ui-card">
+      <div class="ui-empty">正在加载…</div>
+    </div>
+
+    <div v-else-if="!items.length" class="ui-card">
+      <div class="flex flex-col items-center gap-3 px-6 py-16">
+        <span class="text-[13px] text-gray-400">还没有习惯，先建一个每天要做的小事</span>
+        <VButton type="secondary" @click="openCreate">新建习惯</VButton>
+      </div>
+    </div>
+
+    <section v-else class="ui-card">
+      <header class="ui-subhd">
+        <span class="text-[13px] font-medium text-gray-900">今日打卡</span>
+        <span class="text-xs text-gray-400">{{ items.length }} 个习惯</span>
+        <span class="flex-1" />
+        <span class="text-xs text-gray-400">点「打卡」立即记录，也可查看历史记录</span>
+      </header>
+
+      <div v-for="habit in items" :key="habit.id ?? habit.name" class="ui-row">
+        <div class="ui-row__main">
+          <div class="flex min-w-0 items-center gap-2">
+            <span class="ui-row__title">{{ habit.name }}</span>
+            <span v-if="achieved(habit)" class="ui-chip ui-chip--accent">已达成</span>
+            <span v-if="habit.input_mode === 'manual'" class="ui-chip">手动录入</span>
+          </div>
+          <div v-if="habit.note || habit.reminder_time" class="ui-row__desc">
+            <template v-if="habit.note">{{ habit.note }}</template>
+            <template v-if="habit.note && habit.reminder_time"> · </template>
+            <template v-if="habit.reminder_time">{{ habit.reminder_time }} 提醒</template>
+          </div>
+        </div>
+
+        <div class="w-[124px] flex-none">
+          <div class="flex items-baseline justify-between text-xs">
+            <span class="ui-num text-gray-600">
+              {{ habit.today_count ?? 0 }}
+              <span class="text-gray-400">/ {{ habit.daily_target || 1 }} {{ unitLabel(habit) }}</span>
             </span>
-            <VTag v-if="habit.input_mode === 'manual'" theme="secondary">手动录入</VTag>
-            <VButton
-              size="sm"
-              type="secondary"
-              :loading="quickLogging === habit.id"
-              @click="onQuickLog(habit)"
-            >
-              打卡
-            </VButton>
-          </VSpace>
-        </template>
-        <template #dropdownItems>
-          <StRowActions @edit="openEdit(habit)" @delete="onDelete(habit)">
-            <VDropdownItem @click="logging = habit">记录打卡</VDropdownItem>
-            <VDropdownItem @click="logsHabit = habit">打卡记录</VDropdownItem>
-          </StRowActions>
-        </template>
-      </VEntity>
-    </StListCard>
+          </div>
+          <div class="ui-bar mt-1.5">
+            <div class="ui-bar__fill" :style="{ width: `${progress(habit)}%` }" />
+          </div>
+        </div>
+
+        <VButton
+          size="sm"
+          type="secondary"
+          :loading="quickLogging === habit.id"
+          @click="onQuickLog(habit)"
+        >
+          {{ habit.input_mode === 'manual' ? '录入' : '打卡' }}
+        </VButton>
+
+        <div class="ui-row__actions">
+          <button type="button" class="ui-icon-btn" title="编辑习惯" @click="openEdit(habit)">
+            <RiPencilLine />
+          </button>
+          <button type="button" class="ui-icon-btn" title="打卡记录" @click="logsHabit = habit">
+            <RiFileListLine />
+          </button>
+          <button
+            type="button"
+            class="ui-icon-btn hover:!text-[#e5484d]"
+            title="删除"
+            @click="onDelete(habit)"
+          >
+            <RiDeleteBinLine />
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <div v-if="total > pageSize" class="flex items-center justify-between px-1">
+      <span class="text-xs text-gray-400">共 <span class="ui-num">{{ total }}</span> 个习惯</span>
+      <VPagination
+        :page="page"
+        :size="pageSize"
+        :total="total"
+        :size-options="[10, 20, 50, 100]"
+        @change="onPageChange"
+      />
+    </div>
   </div>
 
   <HabitEditingModal

@@ -1,32 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import {
-  VAlert,
-  VButton,
-  VEntity,
-  VEntityField,
-  VLoading,
-  VPageHeader,
-  VSpace,
-  VStatusDot,
-  VTabbar,
-  VTag,
-} from '@halo-dev/components'
+import { VAlert, VButton, VLoading, VPageHeader, VPagination } from '@halo-dev/components'
 import RiArchive2Line from '~icons/ri/archive-2-line'
 import { stelloraApi } from '@/api/client'
 import type { InventoryCategory, InventoryItem } from '@/api/types'
-import StListCard from '@/components/StListCard.vue'
 import StSetupAlert from '@/components/StSetupAlert.vue'
-import StSyncHint from '@/components/StSyncHint.vue'
 import { usePagedList } from '@/composables/usePagedList'
 import { useStelloraStatus } from '@/composables/useStelloraStatus'
-import { dayLabel, daysUntil, errorMessage } from '@/utils/format'
+import { daysUntil, errorMessage, shortDate } from '@/utils/format'
 
 const { status, configured, load } = useStelloraStatus()
 
 const statusFilter = ref('')
 const categoryId = ref('')
-const tabs = [
+const statusTabs = [
   { id: '', label: '全部' },
   { id: 'consuming', label: '使用中' },
   { id: 'consumed', label: '已用完' },
@@ -86,16 +73,31 @@ watch([statusFilter, categoryId], reload)
 const categoryName = (id?: string | null) =>
   categories.value.find((category) => category.id === id)?.name ?? ''
 
-const statusState = (item: InventoryItem): 'success' | 'default' | 'warning' =>
-  item.status === 'consuming' ? 'success' : item.status === 'consumed' ? 'default' : 'warning'
+const statusLabel = (item: InventoryItem): string =>
+  item.status === 'consuming' ? '使用中' : item.status === 'consumed' ? '已用完' : item.status
 
 /** 已过期显示为红色，30 天内到期显示为橙色。 */
-function expiryTone(item: InventoryItem) {
+function expiryTone(item: InventoryItem): string {
   const days = item.days_until_expiry ?? daysUntil(item.expires_at)
-  if (days === null) return ''
-  if (days < 0) return 'text-red-500'
-  if (days <= 30) return 'text-orange-500'
-  return 'text-gray-500'
+  if (days === null || days === undefined) return 'text-gray-400'
+  if (days < 0) return 'text-[#b43a3e]'
+  if (days <= 30) return 'text-[#9a5b12]'
+  return 'text-gray-400'
+}
+
+function expiryText(item: InventoryItem): string {
+  if (!item.expires_at) return '无保质期'
+  const days = item.days_until_expiry ?? daysUntil(item.expires_at)
+  if (days === null || days === undefined) return item.expires_at
+  if (days < 0) return `已过期 ${-days} 天`
+  if (days === 0) return '今天到期'
+  return `${shortDate(item.expires_at)} 到期 · 还有 ${days} 天`
+}
+
+function onPageChange({ page: nextPage, size }: { page: number; size: number }) {
+  page.value = nextPage
+  pageSize.value = size
+  fetchList()
 }
 </script>
 
@@ -108,101 +110,102 @@ function expiryTone(item: InventoryItem) {
 
   <VLoading v-if="!status" />
   <StSetupAlert v-else-if="!configured" />
-  <template v-else>
-    <div class="m-0 md:m-4">
-      <StSyncHint class="px-4 md:px-0">
-        物品库存为只读视图：Stellora 的库存写入接口仍在开发中，请在 App 中维护物品。
-      </StSyncHint>
-
-      <VTabbar
-        v-model:active-id="statusFilter"
-        :items="tabs"
-        class="w-full !rounded-none border-b border-gray-200 bg-white pt-3"
-        type="outline"
-      />
-
-      <div v-if="expiring.length || expiringError" class="mt-4">
-        <VAlert type="warning" title="30 天内到期的物品">
-          <template v-if="expiringError" #default>
-            <span class="text-sm">{{ expiringError }}</span>
-          </template>
-          <template v-else #default>
-            <ul class="mt-1 flex flex-col gap-1 text-sm">
-              <li
-                v-for="item in expiring"
-                :key="item.id ?? item.name"
-                class="flex items-center justify-between gap-3"
-              >
-                <span
-                  >{{ item.name
-                  }}<span
-                    v-if="categoryName(item.category_id)"
-                    class="ml-2 text-xs text-gray-500"
-                    >{{ categoryName(item.category_id) }}</span
-                  ></span
-                >
-                <span class="text-xs" :class="expiryTone(item)"
-                  >{{ item.expires_at }} · {{ dayLabel(item.expires_at) }}</span
-                >
-              </li>
-            </ul>
-          </template>
-          <template #actions>
-            <VButton size="sm" @click="loadExpiring">刷新</VButton>
-          </template>
-        </VAlert>
+  <div v-else class="ui-page">
+    <div class="ui-toolbar">
+      <div class="ui-seg">
+        <button
+          v-for="tab in statusTabs"
+          :key="tab.id"
+          type="button"
+          class="ui-seg__item"
+          :class="{ 'ui-seg__item--active': statusFilter === tab.id }"
+          @click="statusFilter = tab.id"
+        >
+          {{ tab.label }}
+        </button>
       </div>
-
-      <StListCard
-        v-model:page="page"
-        v-model:page-size="pageSize"
-        class="mt-4"
-        :loading="loading"
-        :error="error"
-        :total="total"
-        empty-title="暂无物品"
-        empty-message="App 同步后的物品会显示在这里"
-        @refresh="fetchList"
-      >
-        <template #filters>
-          <FilterDropdown v-model="selectedCategory" label="分类" :items="categoryItems" />
-        </template>
-
-        <VEntity v-for="item in items" :key="item.id ?? item.name">
-          <template #start>
-            <VEntityField
-              :title="item.name"
-              :description="
-                [item.specification, item.location].filter(Boolean).join(' · ') || undefined
-              "
-            />
-          </template>
-          <template #end>
-            <VSpace>
-              <VStatusDot
-                :state="statusState(item)"
-                :text="
-                  item.status === 'consuming'
-                    ? '使用中'
-                    : item.status === 'consumed'
-                      ? '已用完'
-                      : item.status
-                "
-              />
-              <VTag v-if="categoryName(item.category_id)">{{
-                categoryName(item.category_id)
-              }}</VTag>
-              <span class="text-sm font-medium tabular-nums text-gray-900"
-                >× {{ item.quantity }}</span
-              >
-              <span v-if="item.expires_at" class="text-xs" :class="expiryTone(item)">
-                {{ item.expires_at }} 到期（{{ dayLabel(item.expires_at) }}）
-              </span>
-              <span v-else class="text-xs text-gray-400">无保质期</span>
-            </VSpace>
-          </template>
-        </VEntity>
-      </StListCard>
+      <span class="flex-1" />
+      <span class="text-xs text-gray-400">库存为只读视图，请到 App 中维护</span>
+      <FilterDropdown v-model="selectedCategory" label="分类" :items="categoryItems" />
     </div>
-  </template>
+
+    <VAlert v-if="error" type="error" title="物品加载失败" :description="error">
+      <template #actions>
+        <VButton size="sm" @click="fetchList">重试</VButton>
+      </template>
+    </VAlert>
+
+    <section v-if="expiring.length || expiringError" class="ui-card">
+      <header class="ui-subhd">
+        <span class="text-[13px] font-medium text-gray-900">30 天内到期</span>
+        <span class="text-xs text-gray-400">{{ expiring.length }} 件</span>
+        <span class="flex-1" />
+        <button type="button" class="text-xs text-gray-400 hover:text-gray-900" @click="loadExpiring">
+          刷新
+        </button>
+      </header>
+      <p v-if="expiringError" class="px-[18px] py-3 text-xs text-[#b43a3e]">{{ expiringError }}</p>
+      <div v-for="item in expiring" :key="item.id ?? item.name" class="ui-row">
+        <div class="ui-row__main">
+          <div class="flex min-w-0 items-center gap-2">
+            <span class="ui-row__title">{{ item.name }}</span>
+            <span v-if="categoryName(item.category_id)" class="ui-chip">
+              {{ categoryName(item.category_id) }}
+            </span>
+          </div>
+          <div class="ui-row__desc">{{ item.specification || '未填写规格' }}</div>
+        </div>
+        <span class="text-xs" :class="expiryTone(item)">{{ expiryText(item) }}</span>
+      </div>
+    </section>
+
+    <div v-if="loading" class="ui-card">
+      <div class="ui-empty">正在加载…</div>
+    </div>
+
+    <div v-else-if="!items.length" class="ui-card">
+      <div class="ui-empty">还没有物品，App 同步后会显示在这里</div>
+    </div>
+
+    <section v-else class="ui-card">
+      <header class="ui-subhd">
+        <span class="text-[13px] font-medium text-gray-900">物品清单</span>
+        <span class="text-xs text-gray-400">{{ total }} 件</span>
+      </header>
+
+      <div v-for="item in items" :key="item.id ?? item.name" class="ui-row">
+        <div class="ui-row__main">
+          <div class="flex min-w-0 items-center gap-2">
+            <span class="ui-row__title">{{ item.name }}</span>
+            <span
+              class="ui-chip"
+              :class="item.status === 'consuming' ? 'ui-chip--accent' : ''"
+            >
+              {{ statusLabel(item) }}
+            </span>
+            <span v-if="categoryName(item.category_id)" class="ui-chip">
+              {{ categoryName(item.category_id) }}
+            </span>
+          </div>
+          <div class="ui-row__desc">
+            {{ [item.specification, item.location].filter(Boolean).join(' · ') || '未填写摆放位置' }}
+          </div>
+        </div>
+
+        <span class="ui-num flex-none text-xs text-gray-500">× {{ item.quantity }}</span>
+        <span class="flex-none text-xs" :class="expiryTone(item)">{{ expiryText(item) }}</span>
+      </div>
+    </section>
+
+    <div v-if="total > pageSize" class="flex items-center justify-between px-1">
+      <span class="text-xs text-gray-400">共 <span class="ui-num">{{ total }}</span> 件</span>
+      <VPagination
+        :page="page"
+        :size="pageSize"
+        :total="total"
+        :size-options="[10, 20, 50, 100]"
+        @change="onPageChange"
+      />
+    </div>
+  </div>
 </template>

@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { VAlert, VButton, VCard, VTag } from '@halo-dev/components'
+import { VAlert, VButton } from '@halo-dev/components'
 import { stelloraApi } from '@/api/client'
 import type { SchedulePeriod, ScheduleProfile, Schedules } from '@/api/types'
-import StSyncHint from '@/components/StSyncHint.vue'
 import { errorMessage, formatNumber } from '@/utils/format'
 
 const schedules = ref<Schedules | null>(null)
@@ -53,89 +52,95 @@ function sections(profile: ScheduleProfile) {
 
 const settings = computed(() => schedules.value?.schedule_settings)
 
-const WEEK_LABELS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+const WEEK_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 </script>
 
 <template>
   <div class="flex flex-col gap-4">
-    <StSyncHint class="mb-0">
-      作息表由 Stellora App 维护，这里仅作查看，用于核对课表中每一节的时间。
-    </StSyncHint>
-
-    <div v-if="loading" class="py-10 text-center text-sm text-gray-500">正在加载作息表…</div>
-
-    <VAlert v-else-if="error" type="error" title="作息表加载失败" :description="error">
+    <VAlert v-if="error" type="error" title="作息表加载失败" :description="error">
       <template #actions>
         <VButton size="sm" @click="load">重试</VButton>
       </template>
     </VAlert>
 
+    <div v-else-if="loading" class="ui-card">
+      <div class="ui-empty">正在加载作息表…</div>
+    </div>
+
     <template v-else-if="schedules">
-      <VCard v-if="settings" :body-class="['!p-4']">
+      <div v-if="settings" class="ui-card px-[18px] py-4">
         <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <div>
             <div class="text-xs text-gray-500">学期开始</div>
-            <div class="mt-1 text-sm font-medium text-gray-900">
+            <div class="ui-num mt-1 text-[13px] font-medium text-gray-900">
               {{ settings.term_start_date || '未设置' }}
             </div>
           </div>
           <div>
             <div class="text-xs text-gray-500">学期总周数</div>
-            <div class="mt-1 text-sm font-medium text-gray-900">
-              {{ formatNumber(settings.total_weeks) }}
+            <div class="ui-num mt-1 text-[13px] font-medium text-gray-900">
+              {{ formatNumber(settings.total_weeks) }} 周
             </div>
           </div>
           <div>
             <div class="text-xs text-gray-500">每周起始</div>
-            <div class="mt-1 text-sm font-medium text-gray-900">
+            <div class="mt-1 text-[13px] font-medium text-gray-900">
               {{ WEEK_LABELS[settings.week_start_day] ?? '—' }}
             </div>
           </div>
           <div>
             <div class="text-xs text-gray-500">周末显示</div>
-            <div class="mt-1 text-sm font-medium text-gray-900">
+            <div class="mt-1 text-[13px] font-medium text-gray-900">
               {{ settings.show_weekend ? '显示' : '隐藏' }}
             </div>
           </div>
         </div>
-      </VCard>
+      </div>
 
       <div v-if="schedules.items?.length" class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <VCard
-          v-for="profile in schedules.items"
-          :key="profile.id ?? profile.name"
-          :body-class="['!p-4']"
-        >
-          <div class="flex items-center justify-between gap-3">
-            <div class="text-base font-semibold text-gray-900">{{ profile.name }}</div>
-            <VTag
-              v-if="profile.is_active || profile.id === schedules.active_profile_id"
-              theme="primary"
-            >
-              使用中
-            </VTag>
-          </div>
-          <div v-for="section in sections(profile)" :key="section.title" class="mt-3 first:mt-4">
-            <div class="mb-1 text-xs font-medium text-gray-500">{{ section.title }}</div>
-            <div class="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
-              <div
-                v-for="period in section.periods"
-                :key="period.period"
-                class="flex items-center justify-between rounded-md bg-gray-50 px-3 py-1.5 text-sm"
+        <section v-for="profile in schedules.items" :key="profile.id ?? profile.name" class="ui-card">
+          <header class="ui-card__hd">
+            <div class="flex min-w-0 items-center gap-2">
+              <h3 class="ui-card__title truncate">{{ profile.name }}</h3>
+              <span
+                v-if="profile.is_active || profile.id === schedules.active_profile_id"
+                class="ui-chip ui-chip--accent"
               >
-                <span class="text-gray-700">第 {{ period.period }} 节</span>
-                <span class="tabular-nums text-gray-600">{{
-                  periodTime(period) || '未设置时间'
-                }}</span>
+                使用中
+              </span>
+            </div>
+            <span class="ui-card__meta">
+              {{ (profile.periods ?? []).length }} 节
+            </span>
+          </header>
+
+          <div class="px-[18px] py-3">
+            <div
+              v-for="section in sections(profile)"
+              :key="section.title"
+              class="border-b border-[var(--ui-line-soft)] py-2 last:border-0"
+            >
+              <div class="mb-1.5 text-[11px] font-medium text-gray-400">{{ section.title }}</div>
+              <div class="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                <div
+                  v-for="period in section.periods"
+                  :key="period.period"
+                  class="flex items-center justify-between rounded-[8px] bg-[#fafafb] px-2.5 py-1"
+                >
+                  <span class="text-xs text-gray-600">第 {{ period.period }} 节</span>
+                  <span class="ui-num text-xs text-gray-500">
+                    {{ periodTime(period) || '未设置' }}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
-        </VCard>
+        </section>
       </div>
 
-      <VCard v-else :body-class="['!p-8']">
-        <div class="text-center text-sm text-gray-500">App 中还没有创建作息表</div>
-      </VCard>
+      <div v-else class="ui-card">
+        <div class="ui-empty">App 中还没有创建作息表</div>
+      </div>
     </template>
   </div>
 </template>

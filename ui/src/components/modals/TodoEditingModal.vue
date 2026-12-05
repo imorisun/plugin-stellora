@@ -12,8 +12,8 @@ const emit = defineEmits<{
 
 const priorityOptions = [
   { label: '普通', value: 0 },
-  { label: '中', value: 1 },
-  { label: '高', value: 2 },
+  { label: '重要', value: 1 },
+  { label: '紧急', value: 2 },
 ]
 
 const repeatOptions = [
@@ -28,6 +28,7 @@ const initial = computed(() => ({
   date: props.todo?.date ?? '',
   time: props.todo?.time ?? '',
   tag: props.todo?.tag ?? '',
+  category: props.todo?.category ?? '',
   priority: props.todo?.priority ?? 0,
   repeat_rule: props.todo?.repeat_rule ?? 'none',
   note: props.todo?.note ?? '',
@@ -47,10 +48,17 @@ const initial = computed(() => ({
     <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
       <FormKit name="date" type="date" label="日期" help="留空时按当天处理" />
       <FormKit name="time" type="time" label="时间" />
-      <FormKit name="tag" type="text" label="标签" />
       <FormKit name="priority" type="select" label="优先级" :options="priorityOptions" />
       <FormKit name="repeat_rule" type="select" label="重复" :options="repeatOptions" />
     </div>
+    <FormKit name="tag" type="text" label="标签" help="例如：工作、生活、学习" />
+    <FormKit
+      v-if="props.todo"
+      name="category"
+      type="text"
+      label="分类"
+      help="Stellora 的「新建待办」接口暂不支持分类，只能在编辑时修改"
+    />
     <FormKit name="note" type="textarea" label="备注" rows="3" />
   </StFormModal>
 </template>

@@ -1,6 +1,7 @@
 import { markRaw } from 'vue'
 import { definePlugin } from '@halo-dev/ui-shared'
 import RiArchive2Line from '~icons/ri/archive-2-line'
+import './styles/tailwind.css'
 import RiCalendarScheduleLine from '~icons/ri/calendar-schedule-line'
 import RiChat3Line from '~icons/ri/chat-3-line'
 import RiCheckboxCircleLine from '~icons/ri/checkbox-circle-line'

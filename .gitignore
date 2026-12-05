@@ -83,3 +83,6 @@ application-local.properties
 /ui/build/
 /workplace/
 /src/main/resources/ui/
+
+### 本地预览截图
+ui/.preview/

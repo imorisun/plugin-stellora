@@ -1,25 +1,30 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import {
-  VAlert,
-  VButton,
-  VCard,
-  VEntity,
-  VEntityContainer,
-  VEntityField,
-  VLoading,
-  VPageHeader,
-  VSpace,
-  VStatusDot,
-  VTag,
-} from '@halo-dev/components'
+import { computed, onMounted, ref } from 'vue'
+import { VAlert, VButton, VLoading, VPageHeader, VTag } from '@halo-dev/components'
 import { useRouter } from 'vue-router'
+import RiAddLine from '~icons/ri/add-line'
+import RiArrowRightSLine from '~icons/ri/arrow-right-s-line'
 import RiDashboardLine from '~icons/ri/dashboard-line'
+import RiGiftLine from '~icons/ri/gift-line'
 import RiRefreshLine from '~icons/ri/refresh-line'
+import RiWallet3Line from '~icons/ri/wallet-3-line'
 import { stelloraApi } from '@/api/client'
-import type { MonthlyReceipt, MoodYear, Subscription, Todo, VerifyResult } from '@/api/types'
-import StMonthFilter from '@/components/StMonthFilter.vue'
+import type {
+  Anniversary,
+  Course,
+  Habit,
+  MonthlyReceipt,
+  Mood,
+  MoodYear,
+  SchedulePeriod,
+  Subscription,
+  Todo,
+  VerifyResult,
+} from '@/api/types'
+import StCard from '@/components/StCard.vue'
+import StEmpty from '@/components/StEmpty.vue'
 import StSetupAlert from '@/components/StSetupAlert.vue'
+import { useAction } from '@/composables/useAction'
 import { useStelloraStatus } from '@/composables/useStelloraStatus'
 import { buildYearGrid, countMoods, longestStreak, monthLabels } from '@/utils/calendar'
 import {
@@ -29,84 +34,32 @@ import {
   errorMessage,
   formatDate,
   formatMoney,
-  formatNumber,
   MOODS,
   toDate,
+  WEEK_MODE_LABELS,
 } from '@/utils/format'
-import type { InventoryItem } from '@/api/types'
-import type { Mood } from '@/api/types'
 
 const router = useRouter()
 const { status, configured, load } = useStelloraStatus()
+const { run } = useAction()
 
-const month = ref(currentMonth())
-const receipt = ref<MonthlyReceipt | null>(null)
-const receiptError = ref('')
-const receiptLoading = ref(false)
-
+const loading = ref(true)
+const loadError = ref('')
 const verifyResult = ref<VerifyResult | null>(null)
 const verifying = ref(false)
 
+const receipt = ref<MonthlyReceipt | null>(null)
 const moodYear = ref<MoodYear | null>(null)
-const moodError = ref('')
-const moodLoading = ref(false)
-
+const habits = ref<Habit[]>([])
+const courses = ref<Course[]>([])
+const periods = ref<SchedulePeriod[]>([])
 const todos = ref<Todo[]>([])
+const doneToday = ref(0)
 const subscriptions = ref<Subscription[]>([])
-const expiring = ref<InventoryItem[]>([])
-const listsError = ref('')
-const listsLoading = ref(false)
+const anniversaries = ref<Anniversary[]>([])
 
-async function loadReceipt() {
-  receiptLoading.value = true
-  receiptError.value = ''
-  try {
-    receipt.value = await stelloraApi.stats.monthlyReceipt({ month: month.value })
-  } catch (error) {
-    receipt.value = null
-    receiptError.value = errorMessage(error)
-  } finally {
-    receiptLoading.value = false
-  }
-}
-
-async function loadMoodYear() {
-  moodLoading.value = true
-  moodError.value = ''
-  try {
-    moodYear.value = await stelloraApi.stats.moodYear({ year: Number(month.value.slice(0, 4)) })
-  } catch (error) {
-    moodYear.value = null
-    moodError.value = errorMessage(error)
-  } finally {
-    moodLoading.value = false
-  }
-}
-
-/** 某个月的自然日起止范围。 */
-function monthRange(value: string) {
-  const year = Number(value.slice(0, 4))
-  const monthIndex = Number(value.slice(5, 7))
-  return { from: `${value}-01`, to: formatDate(new Date(year, monthIndex, 0)) }
-}
-
-async function loadLists() {
-  listsLoading.value = true
-  listsError.value = ''
-  const results = await Promise.allSettled([
-    stelloraApi.todos.list({ status: 'pending', ...monthRange(month.value), page_size: 5 }),
-    stelloraApi.subscriptions.upcoming({ within_days: 30, page_size: 5 }),
-    stelloraApi.inventory.expiring({ within_days: 30, page_size: 5 }),
-  ])
-  const [todoResult, subscriptionResult, expiringResult] = results
-  todos.value = todoResult.status === 'fulfilled' ? (todoResult.value.items ?? []) : []
-  subscriptions.value =
-    subscriptionResult.status === 'fulfilled' ? (subscriptionResult.value.items ?? []) : []
-  expiring.value = expiringResult.status === 'fulfilled' ? (expiringResult.value.items ?? []) : []
-  const failed = results.filter((result) => result.status === 'rejected')
-  listsError.value = failed.length ? '部分数据暂时无法读取' : ''
-  listsLoading.value = false
-}
+const day = formatDate(new Date())
+const month = currentMonth()
 
 async function verify() {
   verifying.value = true
@@ -119,8 +72,54 @@ async function verify() {
   }
 }
 
+/** 概览由多个独立区块组成，单项失败时按空数据处理。 */
 async function loadAll() {
-  await Promise.all([loadReceipt(), loadMoodYear(), loadLists()])
+  loading.value = true
+  const results = await Promise.allSettled([
+    stelloraApi.stats.monthlyReceipt({ month }),
+    stelloraApi.stats.moodYear({ year: currentYear() }),
+    stelloraApi.habits.list({ page: 1, page_size: 100 }),
+    stelloraApi.courses.list({ page: 1, page_size: 100 }),
+    stelloraApi.courses.schedules(),
+    stelloraApi.todos.list({ date: day, status: 'pending', page: 1, page_size: 50 }),
+    stelloraApi.todos.list({ date: day, status: 'done', page: 1, page_size: 1 }),
+    stelloraApi.subscriptions.upcoming({ within_days: 30, page_size: 50 }),
+    stelloraApi.anniversaries.list({ page: 1, page_size: 100 }),
+  ])
+  loadError.value = results.some((result) => result.status === 'rejected')
+    ? '部分数据暂时无法读取'
+    : ''
+
+  const [
+    receiptResult,
+    moodResult,
+    habitResult,
+    courseResult,
+    scheduleResult,
+    todoResult,
+    doneResult,
+    renewalResult,
+    anniversaryResult,
+  ] = results
+  receipt.value = receiptResult.status === 'fulfilled' ? receiptResult.value : null
+  moodYear.value = moodResult.status === 'fulfilled' ? moodResult.value : null
+  habits.value = habitResult.status === 'fulfilled' ? (habitResult.value.items ?? []) : []
+  courses.value = courseResult.status === 'fulfilled' ? (courseResult.value.items ?? []) : []
+  periods.value =
+    (scheduleResult.status === 'fulfilled'
+      ? scheduleResult.value.items?.find(
+          (item) => item.is_active || item.id === scheduleResult.value.active_profile_id,
+        )
+      : null)?.periods ?? []
+  todos.value = todoResult.status === 'fulfilled' ? (todoResult.value.items ?? []) : []
+  doneToday.value = doneResult.status === 'fulfilled' ? (doneResult.value.total ?? 0) : 0
+  subscriptions.value = renewalResult.status === 'fulfilled' ? (renewalResult.value.items ?? []) : []
+  anniversaries.value = (
+    anniversaryResult.status === 'fulfilled' ? (anniversaryResult.value.items ?? []) : []
+  )
+    .filter((item) => (item.days_until ?? 0) >= 0)
+    .sort((a, b) => (a.days_until ?? 0) - (b.days_until ?? 0))
+  loading.value = false
 }
 
 onMounted(async () => {
@@ -129,102 +128,158 @@ onMounted(async () => {
   await Promise.all([verify(), loadAll()])
 })
 
-watch(month, loadAll)
+async function refresh() {
+  await Promise.all([verify(), loadAll()])
+}
 
-const receiptCards = computed(() => {
-  const data = receipt.value
-  return [
-    { label: '瞬间', value: formatNumber(data?.moments) },
-    { label: '记录天数', value: formatNumber(data?.recorded_days) },
-    {
-      label: '心情记录',
-      value: formatNumber(
-        data?.mood_days
-          ? Object.values(data.mood_days).reduce((sum, n) => sum + (n ?? 0), 0)
-          : null,
-      ),
-    },
-    { label: '完成打卡', value: formatNumber(data?.completed_check_ins) },
-    { label: '完成待办', value: formatNumber(data?.completed_todos) },
-    {
-      label: 'AI 任务',
-      value:
-        data?.ai_tasks === null || data?.ai_tasks === undefined ? '—' : formatNumber(data.ai_tasks),
-    },
-  ]
+/* ---------- 本月指标 ---------- */
+/** 加载中显示占位符，避免把「还没读到」显示成 0。 */
+const metrics = computed(() => [
+  {
+    label: '完成待办',
+    value: loading.value ? '—' : String(receipt.value?.completed_todos ?? 0),
+    unit: '件',
+    hint: '本月累计',
+    path: '/stellora/todos',
+  },
+  {
+    label: '完成打卡',
+    value: loading.value ? '—' : String(receipt.value?.completed_check_ins ?? 0),
+    unit: '次',
+    hint: '本月累计',
+    path: '/stellora/habits',
+  },
+  {
+    label: '记录瞬间',
+    value: loading.value ? '—' : String(receipt.value?.moments ?? 0),
+    unit: '条',
+    hint: `${receipt.value?.recorded_days ?? 0} 天有记录`,
+    path: '/stellora/moments',
+  },
+  {
+    label: '本月支出',
+    value: loading.value ? '—' : formatMoney(receipt.value?.spending),
+    unit: '',
+    hint: '不含收入项',
+    path: '/stellora/ledger',
+  },
+])
+
+/* ---------- 今日打卡 ---------- */
+const habitsDone = computed(
+  () => habits.value.filter((item) => (item.today_count ?? 0) >= (item.daily_target || 1)).length,
+)
+
+function progress(habit: Habit): number {
+  return Math.min(100, Math.round(((habit.today_count ?? 0) / (habit.daily_target || 1)) * 100))
+}
+
+/** 概览只展示前 5 条，卡片高度可控；完整列表在对应页面查看。 */
+const OVERVIEW_LIMIT = 5
+const visibleTodos = computed(() => todos.value.slice(0, OVERVIEW_LIMIT))
+const visibleHabits = computed(() => habits.value.slice(0, OVERVIEW_LIMIT))
+const hiddenTodos = computed(() => Math.max(0, todos.value.length - OVERVIEW_LIMIT))
+const hiddenHabits = computed(() => Math.max(0, habits.value.length - OVERVIEW_LIMIT))
+
+const quickLogging = ref<string | null>(null)
+
+async function onQuickLog(habit: Habit) {
+  if (!habit.id) return
+  if (habit.input_mode === 'manual') {
+    router.push('/stellora/habits')
+    return
+  }
+  quickLogging.value = habit.id
+  const success = await run(() => stelloraApi.habits.log(habit.id as string, {}), '已记录今日打卡')
+  quickLogging.value = null
+  if (success) await loadAll()
+}
+
+/* ---------- 今日课程 ---------- */
+function minutesToTime(minutes?: number | null): string {
+  if (minutes === undefined || minutes === null) return ''
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+}
+
+function periodTime(period: number): string {
+  const item = periods.value.find((entry) => entry.period === period)
+  return item?.start_time || minutesToTime(item?.start_minutes) || ''
+}
+
+function courseTime(course: Course): string {
+  if (course.start_time || course.end_time) {
+    return `${(course.start_time ?? '').slice(0, 5)}–${(course.end_time ?? '').slice(0, 5)}`
+  }
+  const start = periodTime(course.start_period ?? 1)
+  const end = periods.value.find((item) => item.period === course.end_period)?.end_time
+  return start ? `${start.slice(0, 5)}–${(end ?? '').slice(0, 5)}` : '—'
+}
+
+const todayCourses = computed(() => {
+  const weekday = new Date().getDay() || 7
+  return courses.value
+    .filter((course) => (course.weekday ?? 1) === weekday)
+    .sort((a, b) => (a.start_period ?? 1) - (b.start_period ?? 1))
 })
 
+/* ---------- 今日待办 ---------- */
+const completing = ref<string | null>(null)
+
+async function onComplete(todo: Todo) {
+  if (!todo.id) return
+  completing.value = todo.id
+  const success = await run(() => stelloraApi.todos.complete(todo.id as string), '已标记为完成')
+  completing.value = null
+  if (success) await loadAll()
+}
+
+/* ---------- 心情年历 ---------- */
+const moodTotal = computed(() =>
+  Object.values(receipt.value?.mood_days ?? {}).reduce((sum, count) => sum + (count ?? 0), 0),
+)
 const moodCounts = computed(() => countMoods(moodYear.value?.days ?? {}))
 const streak = computed(() => longestStreak(moodYear.value?.days ?? {}))
 const moodGrid = computed(() =>
-  buildYearGrid(Number(moodYear.value?.year ?? currentYear()), moodYear.value?.days ?? {}),
+  buildYearGrid(moodYear.value?.year ?? currentYear(), moodYear.value?.days ?? {}),
 )
 const gridLabels = computed(() => monthLabels(moodGrid.value))
-
-/** SVG 网格尺寸：格子 12px，间距 3px。 */
-const CELL = 12
-const STEP = 15
-const gridWidth = computed(() => 30 + moodGrid.value.length * STEP)
+const CELL = 13
+const STEP = 16
+const gridWidth = computed(() => 26 + moodGrid.value.length * STEP)
 const gridHeight = 20 + 7 * STEP
-const moodOrder: Mood[] = ['great', 'good', 'okay', 'bad', 'awful']
+const moodOrder: Mood[] = ['awful', 'bad', 'okay', 'good', 'great']
+
+/** 年历使用低饱和度的柔和色，避免大面积高饱和色块干扰阅读。 */
+const MOOD_TINTS: Record<Mood, string> = {
+  great: '#cfe6fb',
+  good: '#d3f1e1',
+  okay: '#f7eec9',
+  bad: '#fae0cc',
+  awful: '#f8d5d5',
+}
 
 function cellTitle(cell: { date: string; mood: Mood | null }) {
   return cell.mood ? `${cell.date} · ${MOODS[cell.mood].label}` : cell.date
 }
 
-const connection = computed(() => {
-  if (!verifyResult.value) return { state: 'default' as const, text: '尚未检查' }
-  if (verifyResult.value.valid) return { state: 'success' as const, text: '已连接 Stellora' }
-  return { state: 'error' as const, text: '连接失败' }
-})
-
-interface PanelRow {
-  key: string
-  title: string
-  description?: string
-  hint?: string
-  value?: string
-  tag?: string
-  tone?: 'default' | 'primary' | 'secondary' | 'danger'
-}
-
-/** 首页三块「近期事项」卡片，统一成同一种行结构以便共用模板。 */
-const panels = computed(() => [
-  {
-    title: '本月待办',
-    path: '/stellora/todos',
-    empty: '本月没有未完成的待办',
-    rows: todos.value.map<PanelRow>((todo) => ({
-      key: todo.id ?? todo.title,
-      title: todo.title,
-      description: todo.date || undefined,
-      hint: todo.time || undefined,
-      tag: todo.priority === 2 ? '高' : undefined,
-      tone: 'danger' as const,
-    })),
-  },
-  {
-    title: '30 天内续费',
-    path: '/stellora/ledger',
-    empty: '30 天内没有需要续费的订阅',
-    rows: subscriptions.value.map<PanelRow>((subscription) => ({
-      key: subscription.id ?? subscription.name,
-      title: subscription.name,
-      hint: dayLabel(subscription.next_renewal),
-      value: formatMoney(subscription.amount),
-    })),
-  },
-  {
-    title: '30 天内到期物品',
-    path: '/stellora/inventory',
-    empty: '30 天内没有到期的物品',
-    rows: expiring.value.map<PanelRow>((item) => ({
-      key: item.id ?? item.name,
-      title: item.name,
-      description: item.location || undefined,
-      hint: `${toDate(item.expires_at)} 到期 · ${dayLabel(item.expires_at)}`,
-    })),
-  },
+/* ---------- 即将到来 ---------- */
+const upcomingRows = computed(() => [
+  ...subscriptions.value.slice(0, 3).map((item) => ({
+    key: `renewal-${item.id ?? item.name}`,
+    icon: RiWallet3Line,
+    title: item.name,
+    description: `${toDate(item.next_renewal)} 续费`,
+    value: formatMoney(item.amount),
+    hint: dayLabel(item.next_renewal),
+  })),
+  ...anniversaries.value.slice(0, 2).map((item) => ({
+    key: `anniversary-${item.id ?? item.name}`,
+    icon: RiGiftLine,
+    title: item.name,
+    description: item.next_occurrence ?? '',
+    value: dayLabel(item.next_occurrence),
+    hint: item.days_until === 0 ? '就是今天' : '',
+  })),
 ])
 </script>
 
@@ -234,213 +289,324 @@ const panels = computed(() => [
       <RiDashboardLine class="mr-2" />
     </template>
     <template #actions>
-      <StMonthFilter v-model="month" />
+      <span
+        v-if="verifyResult"
+        class="mr-1 hidden items-center gap-1.5 text-xs text-gray-500 sm:flex"
+      >
+        <span
+          class="h-1.5 w-1.5 rounded-full"
+          :class="verifyResult.valid ? 'bg-[var(--ui-accent)]' : 'bg-red-500'"
+        />
+        {{ verifyResult.valid ? '已连接' : '连接异常' }}
+      </span>
+      <VButton :loading="verifying || loading" @click="refresh">
+        <template #icon>
+          <RiRefreshLine />
+        </template>
+        刷新
+      </VButton>
     </template>
   </VPageHeader>
 
   <VLoading v-if="!status" />
   <StSetupAlert v-else-if="!configured" />
-  <div v-else class="m-0 flex flex-col gap-4 md:m-4">
-    <!-- 连接状态 -->
-    <VCard :body-class="['!px-4 !py-3']">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
-          <VStatusDot :state="connection.state" :text="connection.text" />
-          <span v-if="verifyResult?.message" class="text-xs text-gray-500">{{
-            verifyResult.message
-          }}</span>
-        </div>
-        <VButton size="sm" type="default" :loading="verifying" @click="verify">
-          <template #icon>
-            <RiRefreshLine />
-          </template>
-          重新检查
-        </VButton>
-      </div>
-    </VCard>
-
+  <div v-else class="ui-page">
     <VAlert
       v-if="verifyResult && !verifyResult.valid"
       type="error"
       title="无法读取 Stellora 数据"
       :description="verifyResult.message || '请检查插件设置中的 API 密钥'"
     />
-
-    <!-- 月度小票 -->
-    <VCard :body-class="['!p-4']">
-      <template #header>
-        <div class="flex items-center justify-between px-4 py-3">
-          <span class="text-base font-semibold text-gray-900">月度小票</span>
-          <span class="text-xs text-gray-500">{{ month }}</span>
-        </div>
+    <VAlert v-else-if="loadError" type="warning" :description="loadError">
+      <template #actions>
+        <VButton size="sm" @click="loadAll">重试</VButton>
       </template>
-      <VLoading v-if="receiptLoading" />
-      <VAlert
-        v-else-if="receiptError"
-        type="error"
-        title="月度小票加载失败"
-        :description="receiptError"
+    </VAlert>
+
+    <!-- 本月指标 -->
+    <div class="grid grid-cols-2 gap-4 xl:grid-cols-4">
+      <button
+        v-for="metric in metrics"
+        :key="metric.label"
+        type="button"
+        class="ui-card group px-5 py-4 text-left transition-shadow hover:shadow-[0_8px_24px_-16px_rgba(20,22,26,0.3)]"
+        @click="router.push(metric.path)"
+      >
+        <div class="ui-metric__label">{{ metric.label }}</div>
+        <div class="mt-1.5 flex items-baseline gap-1">
+          <span class="ui-metric__value">{{ metric.value }}</span>
+          <span v-if="metric.unit" class="text-xs text-gray-400">{{ metric.unit }}</span>
+        </div>
+        <div class="mt-1 flex items-center justify-between gap-2 text-[11px] leading-4 text-gray-400">
+          <span class="truncate">{{ metric.hint }}</span>
+          <RiArrowRightSLine class="flex-none text-gray-300 transition-colors group-hover:text-[var(--ui-accent)]" />
+        </div>
+      </button>
+    </div>
+
+    <div class="grid grid-cols-1 gap-4 xl:grid-cols-12">
+      <!-- 今日待办 -->
+      <StCard
+        class="xl:col-span-7"
+        title="今日待办"
+        :meta="
+          todos.length ? `还剩 ${todos.length} 件 · 已完成 ${doneToday}` : `已完成 ${doneToday}`
+        "
       >
         <template #actions>
-          <VButton size="sm" @click="loadReceipt">重试</VButton>
-        </template>
-      </VAlert>
-      <template v-else-if="receipt">
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <div
-            v-for="card in receiptCards"
-            :key="card.label"
-            class="rounded-lg bg-gray-50 px-3 py-2.5"
+          <button
+            type="button"
+            class="text-xs text-gray-400 transition-colors hover:text-gray-900"
+            @click="router.push('/stellora/todos')"
           >
-            <div class="text-xl font-semibold tabular-nums text-gray-900">{{ card.value }}</div>
-            <div class="text-xs text-gray-500">{{ card.label }}</div>
-          </div>
-        </div>
-        <div
-          class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-gray-50 px-3 py-2.5"
-        >
-          <div class="flex items-baseline gap-3">
-            <span class="text-xs text-gray-500">本月支出</span>
-            <span class="text-2xl font-semibold tabular-nums text-gray-900">{{
-              formatMoney(receipt.spending)
-            }}</span>
-          </div>
-          <VSpace>
-            <span
-              v-for="mood in moodOrder"
-              :key="mood"
-              class="flex items-center gap-1 text-xs text-gray-600"
-            >
-              <span
-                class="h-2.5 w-2.5 rounded-full"
-                :style="{ backgroundColor: MOODS[mood].color }"
-              />
-              {{ MOODS[mood].label }} {{ receipt.mood_days?.[mood] ?? 0 }}
-            </span>
-          </VSpace>
-        </div>
-      </template>
-    </VCard>
+            全部待办
+          </button>
+        </template>
 
-    <!-- 心情年历 -->
-    <VCard :body-class="['!p-4']">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-baseline gap-3">
-          <span class="text-base font-semibold text-gray-900">心情年历</span>
-          <span class="text-xs text-gray-500">{{ moodYear?.year ?? month.slice(0, 4) }}</span>
-        </div>
-        <div v-if="moodYear" class="flex flex-wrap items-center gap-3 text-xs text-gray-600">
-          <span
-            >记录
-            <b class="tabular-nums text-gray-900">{{ Object.keys(moodYear.days).length }}</b>
-            天</span
-          >
-          <span
-            >最长连续 <b class="tabular-nums text-gray-900">{{ streak }}</b> 天</span
-          >
-          <span v-for="mood in moodOrder" :key="mood" class="flex items-center gap-1">
-            <span
-              class="h-2.5 w-2.5 rounded-full"
-              :style="{ backgroundColor: MOODS[mood].color }"
+        <StEmpty v-if="!todos.length" :loading="loading" fill text="今天的待办都完成了" />
+        <div v-else>
+          <div v-for="todo in visibleTodos" :key="todo.id ?? todo.title" class="ui-row">
+            <input
+              type="checkbox"
+              class="h-4 w-4 flex-none rounded border-gray-300 text-secondary focus:ring-secondary disabled:cursor-not-allowed"
+              :disabled="!todo.id || completing === todo.id"
+              title="标记为完成"
+              @change="onComplete(todo)"
             />
-            {{ MOODS[mood].label }} {{ moodCounts[mood] }}
-          </span>
+            <div class="ui-row__main">
+              <div class="ui-row__title">{{ todo.title }}</div>
+              <div v-if="todo.note" class="ui-row__desc">{{ todo.note }}</div>
+            </div>
+            <span
+              v-if="todo.priority"
+              class="h-1.5 w-1.5 flex-none rounded-full"
+              :class="todo.priority === 2 ? 'bg-[var(--ui-danger)]' : 'bg-[var(--ui-warn)]'"
+              :title="todo.priority === 2 ? '紧急' : '重要'"
+            />
+            <span v-if="todo.time" class="ui-num text-xs text-gray-400">{{ todo.time }}</span>
+            <span v-if="todo.tag" class="ui-chip">{{ todo.tag }}</span>
+          </div>
+          <div v-if="hiddenTodos" class="px-[18px] pt-1 text-[11px] text-gray-400">
+            另有 {{ hiddenTodos }} 件今天要做的事
+          </div>
         </div>
-      </div>
-      <VLoading v-if="moodLoading" />
-      <VAlert v-else-if="moodError" type="error" title="心情年历加载失败" :description="moodError">
-        <template #actions>
-          <VButton size="sm" @click="loadMoodYear">重试</VButton>
-        </template>
-      </VAlert>
-      <div v-else class="mt-3 overflow-x-auto">
-        <svg
-          class="block h-auto"
-          :viewBox="`0 0 ${gridWidth} ${gridHeight}`"
-          :style="{ maxWidth: `${gridWidth}px` }"
-          role="img"
-          aria-label="心情年历"
-        >
-          <text
-            v-for="label in gridLabels"
-            :key="label.index"
-            :x="30 + label.index * STEP"
-            y="12"
-            class="fill-gray-500 text-[10px]"
+
+        <template #footer>
+          <button
+            type="button"
+            class="flex items-center gap-1.5 text-xs text-gray-400 transition-colors hover:text-gray-900"
+            @click="router.push('/stellora/todos')"
           >
-            {{ label.label }}
-          </text>
-          <template v-for="(short, row) in ['一', '', '三', '', '五', '', '日']" :key="row">
-            <text v-if="short" x="0" :y="20 + row * STEP + 10" class="fill-gray-500 text-[10px]">
-              {{ short }}
+            <RiAddLine />
+            去「待办」记一件今天要做的事
+          </button>
+          <span>{{ day }}</span>
+        </template>
+      </StCard>
+
+      <!-- 今日打卡 -->
+      <StCard
+        class="xl:col-span-5"
+        title="今日打卡"
+        :meta="habits.length ? `${habitsDone} / ${habits.length} 已达成` : ''"
+      >
+        <template #actions>
+          <button
+            type="button"
+            class="text-xs text-gray-400 transition-colors hover:text-gray-900"
+            @click="router.push('/stellora/habits')"
+          >
+            全部习惯
+          </button>
+        </template>
+
+        <StEmpty v-if="!habits.length" :loading="loading" fill text="还没有打卡习惯" />
+        <div v-else>
+          <div v-for="habit in visibleHabits" :key="habit.id ?? habit.name" class="ui-row">
+            <div class="ui-row__main">
+              <div class="flex items-center gap-2">
+                <span class="ui-row__title">{{ habit.name }}</span>
+                <span v-if="progress(habit) >= 100" class="ui-chip ui-chip--accent">已达成</span>
+              </div>
+              <div class="mt-1.5 flex items-center gap-2">
+                <div class="ui-bar w-24 flex-none">
+                  <div class="ui-bar__fill" :style="{ width: `${progress(habit)}%` }" />
+                </div>
+                <span class="ui-num text-[11px] text-gray-400">
+                  {{ habit.today_count ?? 0 }} / {{ habit.daily_target || 1 }}
+                  {{ habit.unit || '次' }}
+                </span>
+              </div>
+            </div>
+            <VButton
+              v-if="habit.id && progress(habit) < 100"
+              size="sm"
+              type="secondary"
+              :loading="quickLogging === habit.id"
+              @click="onQuickLog(habit)"
+            >
+              {{ habit.input_mode === 'manual' ? '录入' : '打卡' }}
+            </VButton>
+          </div>
+          <div v-if="hiddenHabits" class="px-[18px] pt-1 text-[11px] text-gray-400">
+            另有 {{ hiddenHabits }} 个习惯
+          </div>
+        </div>
+      </StCard>
+
+      <!-- 今日课程 -->
+      <StCard
+        class="xl:col-span-4"
+        title="今日课程"
+        :meta="todayCourses.length ? `${todayCourses.length} 节` : ''"
+      >
+        <template #actions>
+          <button
+            type="button"
+            class="text-xs text-gray-400 transition-colors hover:text-gray-900"
+            @click="router.push('/stellora/schedule')"
+          >
+            课表
+          </button>
+        </template>
+
+        <StEmpty v-if="!todayCourses.length" fill :loading="loading" text="今天没有课">
+          <button
+            v-if="!loading"
+            type="button"
+            class="text-xs text-gray-400 underline-offset-2 hover:text-gray-900 hover:underline"
+            @click="router.push('/stellora/schedule')"
+          >
+            查看本周课表
+          </button>
+        </StEmpty>
+        <div v-else>
+          <div v-for="course in todayCourses" :key="course.id ?? course.name" class="ui-row">
+            <span class="ui-num w-[86px] flex-none text-xs text-gray-500">{{ courseTime(course) }}</span>
+            <div class="ui-row__main">
+              <div class="ui-row__title">{{ course.name }}</div>
+              <div v-if="course.location" class="ui-row__desc">{{ course.location }}</div>
+            </div>
+            <VTag v-if="course.week_mode && course.week_mode !== 'all'" theme="secondary">
+              {{ WEEK_MODE_LABELS[course.week_mode] ?? course.week_mode }}
+            </VTag>
+          </div>
+        </div>
+      </StCard>
+
+      <!-- 即将到来 -->
+      <StCard class="xl:col-span-4" title="即将到来" meta="未来 30 天">
+        <StEmpty v-if="!upcomingRows.length" :loading="loading" fill text="近期没有续费与纪念日" />
+        <div v-else>
+          <div v-for="row in upcomingRows" :key="row.key" class="ui-row">
+            <span class="ui-icon-btn">
+              <component :is="row.icon" />
+            </span>
+            <div class="ui-row__main">
+              <div class="ui-row__title">{{ row.title }}</div>
+              <div class="ui-row__desc">{{ row.description }}</div>
+            </div>
+            <div class="text-right">
+              <div class="ui-num text-[13px] font-medium text-gray-900">{{ row.value }}</div>
+              <div v-if="row.hint" class="text-[11px] text-gray-400">{{ row.hint }}</div>
+            </div>
+          </div>
+        </div>
+      </StCard>
+
+      <!-- 月度小结 -->
+      <StCard class="xl:col-span-4" title="月度小结" :meta="month">
+        <div class="flex flex-1 flex-col px-5 py-4">
+          <div class="flex items-center justify-between border-b border-[var(--ui-line-soft)] pb-2.5 text-[13px]">
+            <span class="text-gray-500">有记录的日子</span>
+            <span class="ui-num font-medium text-gray-900">{{ receipt?.recorded_days ?? 0 }} 天</span>
+          </div>
+          <div class="flex items-center justify-between border-b border-[var(--ui-line-soft)] py-2.5 text-[13px]">
+            <span class="text-gray-500">AI 任务</span>
+            <span class="ui-num font-medium text-gray-900">{{ receipt?.ai_tasks ?? '—' }}</span>
+          </div>
+          <div class="mt-auto pt-3">
+            <div class="mb-2 text-[11px] text-gray-400">心情分布</div>
+            <div class="flex h-2 overflow-hidden rounded-full bg-gray-100">
+              <span
+                v-for="mood in moodOrder"
+                :key="mood"
+                :style="{
+                  width: `${((receipt?.mood_days?.[mood] ?? 0) / Math.max(1, moodTotal)) * 100}%`,
+                  backgroundColor: MOOD_TINTS[mood],
+                }"
+              />
+            </div>
+            <div class="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+              <span v-for="mood in moodOrder" :key="mood" class="ui-mood-legend">
+                <span class="h-1.5 w-1.5 rounded-full" :style="{ backgroundColor: MOOD_TINTS[mood] }" />
+                {{ MOODS[mood].label }}
+                <span class="ui-num text-gray-400">{{ receipt?.mood_days?.[mood] ?? 0 }}</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </StCard>
+
+      <!-- 心情年历 -->
+      <StCard
+        class="xl:col-span-12"
+        title="心情年历"
+        :meta="
+          moodYear
+            ? `${moodYear.year} 年 · ${Object.keys(moodYear.days).length} 天有记录 · 最长连续 ${streak} 天`
+            : ''
+        "
+      >
+        <div v-if="moodYear" class="overflow-x-auto px-5 py-4">
+          <svg
+            class="block h-auto w-full"
+            :viewBox="`0 0 ${gridWidth} ${gridHeight}`"
+            role="img"
+            aria-label="心情年历"
+          >
+            <text
+              v-for="label in gridLabels"
+              :key="label.index"
+              :x="26 + label.index * STEP"
+              y="10"
+              class="fill-gray-400 text-[10px]"
+            >
+              {{ label.label }}
             </text>
-          </template>
-          <g>
+            <template v-for="(short, row) in ['一', '', '三', '', '五', '', '日']" :key="row">
+              <text v-if="short" x="0" :y="20 + row * STEP + 10" class="fill-gray-400 text-[10px]">
+                {{ short }}
+              </text>
+            </template>
             <template v-for="(week, column) in moodGrid" :key="column">
               <rect
                 v-for="(cell, row) in week"
                 :key="cell.date"
-                :x="30 + column * STEP"
+                :x="26 + column * STEP"
                 :y="20 + row * STEP"
                 :width="CELL"
                 :height="CELL"
-                rx="2"
-                :fill="cell.mood ? MOODS[cell.mood].color : cell.inYear ? '#e5e7eb' : 'transparent'"
-                :class="cell.inYear ? 'cursor-pointer' : ''"
+                rx="3"
+                :fill="cell.mood ? MOOD_TINTS[cell.mood] : cell.inYear ? '#f1f1f4' : 'transparent'"
               >
                 <title>{{ cellTitle(cell) }}</title>
               </rect>
             </template>
-          </g>
-        </svg>
-      </div>
-    </VCard>
-
-    <!-- 近期事项 -->
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
-      <VCard v-for="panel in panels" :key="panel.title" :body-class="['!p-0']">
-        <template #header>
-          <div class="flex items-center justify-between px-4 py-3">
-            <span class="text-base font-semibold text-gray-900">{{ panel.title }}</span>
-            <button
-              type="button"
-              class="text-xs text-secondary hover:underline"
-              @click="router.push(panel.path)"
-            >
-              查看全部
-            </button>
-          </div>
-        </template>
-        <VLoading v-if="listsLoading" />
-        <VAlert
-          v-else-if="listsError && !panel.rows.length"
-          type="warning"
-          :description="listsError"
-        />
-        <div v-else-if="!panel.rows.length" class="px-4 py-6 text-center text-sm text-gray-500">
-          {{ panel.empty }}
+          </svg>
         </div>
-        <VEntityContainer v-else>
-          <VEntity v-for="row in panel.rows" :key="row.key">
-            <template #start>
-              <VEntityField :title="row.title" :description="row.description" />
-            </template>
-            <template #end>
-              <VSpace>
-                <VTag v-if="row.tag" :theme="row.tone">{{ row.tag }}</VTag>
-                <span v-if="row.hint" class="text-xs text-gray-500">{{ row.hint }}</span>
-                <span
-                  v-if="row.value"
-                  class="text-sm font-medium tabular-nums"
-                  :class="row.tone === 'danger' ? 'text-red-500' : 'text-gray-900'"
-                >
-                  {{ row.value }}
-                </span>
-              </VSpace>
-            </template>
-          </VEntity>
-        </VEntityContainer>
-      </VCard>
+        <StEmpty v-else :loading="loading" fill text="今年还没有心情记录" />
+        <template #footer>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span v-for="mood in moodOrder" :key="mood" class="ui-mood-legend">
+              <span class="h-2 w-2 rounded-[3px]" :style="{ backgroundColor: MOOD_TINTS[mood] }" />
+              {{ MOODS[mood].label }}
+              <span class="ui-num text-gray-400">{{ moodCounts[mood] }}</span>
+            </span>
+          </div>
+          <span>来自 App 最近一次同步</span>
+        </template>
+      </StCard>
     </div>
   </div>
 </template>

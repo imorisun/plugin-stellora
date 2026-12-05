@@ -1,17 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { VButton, VEntity, VEntityField, VSpace, VTag } from '@halo-dev/components'
-import RiAddLine from '~icons/ri/add-line'
+import { VAlert, VButton, VPagination } from '@halo-dev/components'
+import RiDeleteBinLine from '~icons/ri/delete-bin-line'
+import RiPencilLine from '~icons/ri/pencil-line'
 import { stelloraApi } from '@/api/client'
 import type { Anniversary } from '@/api/types'
 import AnniversaryEditingModal from '@/components/modals/AnniversaryEditingModal.vue'
-import StListCard from '@/components/StListCard.vue'
-import StRowActions from '@/components/StRowActions.vue'
-import StSyncHint from '@/components/StSyncHint.vue'
 import { confirmDelete, useAction } from '@/composables/useAction'
 import { usePagedList } from '@/composables/usePagedList'
-
-const props = defineProps<{ configured: boolean }>()
+import { shortDate } from '@/utils/format'
 
 const { submitting, run } = useAction()
 const { items, total, page, pageSize, loading, error, fetchList } = usePagedList<Anniversary>(
@@ -52,77 +49,114 @@ function onDelete(item: Anniversary) {
   })
 }
 
+function onPageChange({ page: nextPage, size }: { page: number; size: number }) {
+  page.value = nextPage
+  pageSize.value = size
+  fetchList()
+}
+
 /** 距离下一次纪念日的提示，进入提醒窗口后使用醒目颜色。 */
-function countdown(item: Anniversary) {
+function countdown(item: Anniversary): { text: string; tone: 'today' | 'soon' | 'past' | 'default' } {
   const days = item.days_until
-  if (days === null || days === undefined) return { text: '—', tone: 'default' as const }
-  if (days === 0) return { text: '就是今天', tone: 'success' as const }
-  if (days < 0) return { text: `已过去 ${-days} 天`, tone: 'default' as const }
-  return days <= item.remind_days_before
-    ? { text: `还有 ${days} 天`, tone: 'warning' as const }
-    : { text: `还有 ${days} 天`, tone: 'default' as const }
+  if (days === null || days === undefined) return { text: '—', tone: 'default' }
+  if (days === 0) return { text: '就是今天', tone: 'today' }
+  if (days < 0) return { text: `已过去 ${-days} 天`, tone: 'past' }
+  return days <= (item.remind_days_before ?? 0)
+    ? { text: `还有 ${days} 天`, tone: 'soon' }
+    : { text: `还有 ${days} 天`, tone: 'default' }
 }
 
 const toneClass: Record<string, string> = {
-  success: 'text-green-600',
-  warning: 'text-orange-500',
-  default: 'text-gray-500',
+  today: 'ui-chip--accent',
+  soon: 'ui-chip--warn',
+  past: '',
+  default: '',
 }
+
+defineExpose({ openCreate })
 </script>
 
 <template>
   <div class="flex flex-col gap-4">
-    <StSyncHint class="mb-0" />
-    <StListCard
-      v-model:page="page"
-      v-model:page-size="pageSize"
-      :loading="loading"
-      :error="error"
-      :total="total"
-      empty-title="暂无纪念日"
-      empty-message="添加纪念日，提前为重要的日子做好准备"
-      @refresh="fetchList"
-    >
-      <template #filters>
-        <VButton v-if="props.configured" size="sm" type="secondary" @click="openCreate">
-          <template #icon>
-            <RiAddLine />
-          </template>
-          新建
-        </VButton>
+    <VAlert v-if="error" type="error" title="纪念日加载失败" :description="error">
+      <template #actions>
+        <VButton size="sm" @click="fetchList">重试</VButton>
       </template>
-      <template #empty-actions>
-        <VButton v-if="props.configured" type="secondary" @click="openCreate">新建纪念日</VButton>
-      </template>
+    </VAlert>
 
-      <VEntity v-for="item in items" :key="item.id ?? item.name">
-        <template #start>
-          <VEntityField :title="item.name" :description="item.date || undefined" />
-        </template>
-        <template #end>
-          <VSpace>
-            <VTag v-if="item.is_lunar">农历</VTag>
-            <VTag v-if="item.yearly_repeat" theme="secondary">每年</VTag>
-            <span class="text-xs text-gray-500" v-if="!item.yearly_repeat">不重复</span>
-            <span class="text-xs text-gray-500">{{ item.next_occurrence }}</span>
-            <span class="text-sm font-medium" :class="toneClass[countdown(item).tone]">
-              {{ countdown(item).text }}
-            </span>
-          </VSpace>
-        </template>
-        <template #dropdownItems>
-          <StRowActions @edit="openEdit(item)" @delete="onDelete(item)" />
-        </template>
-      </VEntity>
-    </StListCard>
+    <div v-if="loading" class="ui-card">
+      <div class="ui-empty">正在加载…</div>
+    </div>
+
+    <div v-else-if="!items.length" class="ui-card">
+      <div class="flex flex-col items-center gap-3 px-6 py-16">
+        <span class="text-[13px] text-gray-400">还没有纪念日</span>
+        <VButton type="secondary" @click="openCreate">新建纪念日</VButton>
+      </div>
+    </div>
+
+    <section v-else class="ui-card">
+      <header class="ui-subhd">
+        <span class="text-[13px] font-medium text-gray-900">纪念日</span>
+        <span class="text-xs text-gray-400">{{ total }} 个日子</span>
+        <span class="flex-1" />
+        <span class="text-xs text-gray-400">提醒窗口内的日子会高亮</span>
+      </header>
+
+      <div v-for="item in items" :key="item.id ?? item.name" class="ui-row">
+        <div class="ui-row__main">
+          <div class="flex min-w-0 items-center gap-2">
+            <span class="ui-row__title">{{ item.name }}</span>
+            <span v-if="item.is_lunar" class="ui-chip">农历</span>
+            <span v-if="item.yearly_repeat" class="ui-chip">每年</span>
+          </div>
+          <div class="ui-row__desc">
+            {{ item.date ? `始于 ${item.date}` : '未填写日期' }}
+            <template v-if="item.next_occurrence"> · 下次 {{ shortDate(item.next_occurrence) }}</template>
+            <template v-if="item.remind_days_before">
+              · 提前 {{ item.remind_days_before }} 天提醒
+            </template>
+          </div>
+        </div>
+
+        <span class="ui-chip" :class="toneClass[countdown(item).tone]">
+          {{ countdown(item).text }}
+        </span>
+
+        <div class="ui-row__actions">
+          <button type="button" class="ui-icon-btn" title="编辑" @click="openEdit(item)">
+            <RiPencilLine />
+          </button>
+          <button
+            type="button"
+            class="ui-icon-btn hover:!text-[#e5484d]"
+            title="删除"
+            @click="onDelete(item)"
+          >
+            <RiDeleteBinLine />
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <div v-if="total > pageSize" class="flex items-center justify-between px-1">
+      <span class="text-xs text-gray-400">共 <span class="ui-num">{{ total }}</span> 项</span>
+      <VPagination
+        :page="page"
+        :size="pageSize"
+        :total="total"
+        :size-options="[10, 20, 50, 100]"
+        @change="onPageChange"
+      />
+    </div>
+
+    <AnniversaryEditingModal
+      v-if="editingVisible"
+      :key="editing?.id ?? 'new'"
+      :anniversary="editing"
+      :submitting="submitting"
+      @close="editingVisible = false"
+      @submit="onSave"
+    />
   </div>
-
-  <AnniversaryEditingModal
-    v-if="editingVisible"
-    :key="editing?.id ?? 'new'"
-    :anniversary="editing"
-    :submitting="submitting"
-    @close="editingVisible = false"
-    @submit="onSave"
-  />
 </template>

@@ -1,0 +1,359 @@
+/*
+ * Stellora 插件的视觉基础。
+ *
+ * 仅定义设计变量与少量结构类（卡片、行、空状态），具体排版仍用 Tailwind 工具类，
+ * 组件本身沿用 Halo 官方组件，不改写组件内部样式。
+ */
+:root {
+  --ui-bg: #f7f7f8;
+  --ui-surface: #ffffff;
+  --ui-line: #ededf1;
+  --ui-line-soft: #f4f4f7;
+  --ui-ink: #14161a;
+  --ui-text: #454b58;
+  --ui-muted: #8b93a1;
+  --ui-faint: #aab1bd;
+  --ui-accent: #10b981;
+  --ui-accent-ink: #067a58;
+  --ui-accent-soft: #eafaf3;
+  --ui-danger: #e5484d;
+  --ui-warn: #e08a1e;
+  --ui-radius: 16px;
+  --ui-radius-sm: 10px;
+}
+
+.ui-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 24px 40px;
+}
+
+@media (min-width: 1280px) {
+  .ui-page {
+    padding: 24px 28px 44px;
+  }
+}
+
+/* ---------- 卡片 ---------- */
+.ui-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+}
+
+.ui-card__hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--ui-line-soft);
+}
+
+.ui-card__title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ui-ink);
+}
+
+.ui-card__meta {
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.ui-card__ft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--ui-line-soft);
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+/* ---------- 工具栏 ---------- */
+.ui-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+}
+
+/* ---------- 行 ---------- */
+.ui-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 10px 18px;
+  transition: background-color 0.15s ease;
+}
+
+.ui-row + .ui-row {
+  border-top: 1px solid var(--ui-line-soft);
+}
+
+.ui-row:hover {
+  background: #fbfbfc;
+}
+
+.ui-row__main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ui-row__title {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--ui-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-row__desc {
+  overflow: hidden;
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 数值 ---------- */
+.ui-metric__value {
+  font-size: 26px;
+  font-weight: 650;
+  line-height: 32px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-ink);
+}
+
+.ui-metric__label {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ui-muted);
+}
+
+/* 等宽数字，避免数量变化时抖动 */
+.ui-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 分段控件 ---------- */
+.ui-seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #f3f3f6;
+}
+
+.ui-seg__item {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 26px;
+  color: var(--ui-text);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.ui-seg__item:hover {
+  color: var(--ui-ink);
+}
+
+.ui-seg__item--active {
+  background: var(--ui-surface);
+  font-weight: 500;
+  color: var(--ui-ink);
+  box-shadow: 0 1px 2px rgb(20 22 26 / 8%);
+}
+
+/* ---------- 勾选框 ---------- */
+.ui-check {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: rgb(var(--colors-secondary, 15 118 110));
+  cursor: pointer;
+}
+
+.ui-check:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* ---------- 分组小标题（卡片内部） ---------- */
+.ui-subhd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--ui-line-soft);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-text);
+}
+
+/* ---------- 空状态 ---------- */
+.ui-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 30px 18px;
+  font-size: 13px;
+  color: var(--ui-faint);
+}
+
+/* 撑满卡片剩余空间的虚线占位：没有数据时也保持整齐、可预期的卡片高度 */
+.ui-empty-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 120px;
+  margin: 14px 18px;
+  padding: 20px 18px;
+  border: 1px dashed var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: #fcfcfd;
+  font-size: 13px;
+  color: var(--ui-faint);
+  text-align: center;
+}
+
+/* ---------- 细进度条 ---------- */
+.ui-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--ui-line);
+}
+
+.ui-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: rgb(var(--colors-secondary, 15 118 110));
+  transition: width 0.25s ease;
+}
+
+.ui-bar--lg {
+  height: 6px;
+}
+
+/* ---------- 胶囊 ---------- */
+.ui-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #f5f5f7;
+  font-size: 11px;
+  line-height: 1;
+  color: #5b6270;
+  white-space: nowrap;
+}
+
+.ui-chip--accent {
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent-ink);
+}
+
+.ui-chip--danger {
+  background: #fdecec;
+  color: #b43a3e;
+}
+
+.ui-chip--warn {
+  background: #fdf2e3;
+  color: #9a5b12;
+}
+
+/* ---------- 行内图标按钮 ---------- */
+.ui-icon-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--ui-faint);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.ui-icon-btn:hover {
+  background: #f2f2f5;
+  color: var(--ui-ink);
+}
+
+/* 行尾操作常驻显示但保持低对比，悬停行时加深，既不干扰阅读也便于发现 */
+.ui-row__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}
+
+.ui-row:hover .ui-row__actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .ui-row__actions {
+    opacity: 1;
+  }
+}
+
+/* ---------- 表格 ---------- */
+.ui-thead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--ui-line-soft);
+  background: #fbfbfc;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ui-faint);
+}
+
+/* ---------- 心情年历的柔和色阶 ---------- */
+.ui-mood-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ui-muted);
+}

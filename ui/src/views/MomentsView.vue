@@ -1,30 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import {
-  VButton,
-  VDropdownItem,
-  VEntity,
-  VEntityField,
-  VLoading,
-  VPageHeader,
-  VSpace,
-  VTag,
-} from '@halo-dev/components'
+import { VAlert, VButton, VLoading, VPageHeader, VPagination } from '@halo-dev/components'
 import RiAddLine from '~icons/ri/add-line'
 import RiChat3Line from '~icons/ri/chat-3-line'
 import { fileUrl, stelloraApi } from '@/api/client'
 import type { Moment } from '@/api/types'
 import MomentDetailModal from '@/components/modals/MomentDetailModal.vue'
 import MomentEditingModal from '@/components/modals/MomentEditingModal.vue'
-import StListCard from '@/components/StListCard.vue'
 import StMonthFilter from '@/components/StMonthFilter.vue'
-import StRowActions from '@/components/StRowActions.vue'
 import StSetupAlert from '@/components/StSetupAlert.vue'
-import StSyncHint from '@/components/StSyncHint.vue'
 import { confirmDelete, useAction } from '@/composables/useAction'
 import { usePagedList } from '@/composables/usePagedList'
 import { useStelloraStatus } from '@/composables/useStelloraStatus'
-import { formatDateTime, moodOf } from '@/utils/format'
+import { dayGroupLabel, moodOf, timeLabel } from '@/utils/format'
 
 const { status, configured, load } = useStelloraStatus()
 const { submitting, run } = useAction()
@@ -58,6 +46,18 @@ const selectedTag = computed({
   set: (value: string | number | boolean) => {
     tag.value = String(value ?? '')
   },
+})
+
+/** 信息流按天分组，日期标题与 App 一致：今天 / 昨天 / 12 月 3 日。 */
+const groups = computed(() => {
+  const result: { label: string; moments: Moment[] }[] = []
+  items.value.forEach((moment) => {
+    const label = dayGroupLabel(moment.happened_at || moment.created_at)
+    const last = result[result.length - 1]
+    if (last?.label === label) last.moments.push(moment)
+    else result.push({ label, moments: [moment] })
+  })
+  return result
 })
 
 const editingVisible = ref(false)
@@ -108,12 +108,8 @@ function onDelete(moment: Moment) {
   )
 }
 
-function happenedLabel(moment: Moment): string {
-  return moment.happened_at ? formatDateTime(moment.happened_at).slice(0, 10) : '未指定时间'
-}
-
-function thumbnails(moment: Moment) {
-  return (moment.images ?? []).filter((image) => image.blobId).slice(0, 3)
+function images(moment: Moment) {
+  return (moment.images ?? []).filter((image) => image.blobId)
 }
 </script>
 
@@ -127,83 +123,145 @@ function thumbnails(moment: Moment) {
         <template #icon>
           <RiAddLine />
         </template>
-        发布
+        写一条
       </VButton>
     </template>
   </VPageHeader>
 
   <VLoading v-if="!status" />
   <StSetupAlert v-else-if="!configured" />
-  <div v-else class="m-0 md:m-4">
-    <StSyncHint class="px-4 md:px-0">
-      瞬间来自 App 最近一次同步的云端快照；在 Halo 中发布、修改的瞬间会进入同步队列，App
-      同步后可见。
-    </StSyncHint>
-    <StListCard
-      v-model:page="page"
-      v-model:page-size="pageSize"
-      :loading="loading"
-      :error="error"
-      :total="total"
-      empty-title="暂无瞬间"
-      empty-message="在 App 中记录的瞬间同步后会显示在这里"
-      @refresh="fetchList"
-    >
-      <template #filters>
-        <SearchInput v-model="keyword" placeholder="搜索正文、标签或追记" />
-        <StMonthFilter v-model="month" />
-        <FilterDropdown
-          v-if="tagItems.length > 2"
-          v-model="selectedTag"
-          label="标签"
-          :items="tagItems"
-        />
-      </template>
-      <template #empty-actions>
-        <VButton type="secondary" @click="openCreate">发布瞬间</VButton>
-      </template>
+  <div v-else class="ui-page">
+    <div class="ui-toolbar">
+      <SearchInput v-model="keyword" placeholder="搜索瞬间、标签或追记…" />
+      <StMonthFilter v-model="month" />
+      <FilterDropdown
+        v-if="tagItems.length > 2"
+        v-model="selectedTag"
+        label="标签"
+        :items="tagItems"
+      />
+    </div>
 
-      <VEntity v-for="moment in items" :key="moment.id ?? moment.body">
-        <template #start>
-          <VEntityField
-            :description="moment.appends?.length ? `含 ${moment.appends.length} 条追记` : undefined"
+    <VAlert v-if="error" type="error" title="瞬间加载失败" :description="error">
+      <template #actions>
+        <VButton size="sm" @click="fetchList">重试</VButton>
+      </template>
+    </VAlert>
+
+    <div v-if="loading" class="ui-card">
+      <div class="ui-empty">正在加载…</div>
+    </div>
+
+    <div v-else-if="!items.length" class="ui-card">
+      <div class="flex flex-col items-center gap-3 px-6 py-16">
+        <span class="text-[13px] text-gray-400">还没有瞬间</span>
+        <VButton type="secondary" @click="openCreate">写一条</VButton>
+      </div>
+    </div>
+
+    <template v-else>
+      <section v-for="group in groups" :key="group.label">
+        <div class="mb-2 flex items-center gap-2 px-1">
+          <span class="text-xs font-medium text-gray-500">{{ group.label }}</span>
+          <span class="text-xs text-gray-300">{{ group.moments.length }} 条</span>
+        </div>
+        <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <article
+            v-for="moment in group.moments"
+            :key="moment.id ?? moment.body"
+            class="ui-card group px-5 py-4 transition-shadow hover:shadow-[0_10px_30px_-22px_rgba(20,22,26,0.45)]"
           >
-            <template #title>
-              <span class="line-clamp-2 whitespace-pre-wrap break-all text-sm leading-6">
-                {{ moment.body }}
+            <header class="flex items-center gap-2">
+              <span class="ui-num text-[13px] font-medium text-gray-900">
+                {{ timeLabel(moment.happened_at || moment.created_at) || '—' }}
               </span>
-            </template>
-          </VEntityField>
-        </template>
-        <template #end>
-          <VSpace>
-            <div v-if="thumbnails(moment).length" class="flex -space-x-2">
-              <img
-                v-for="image in thumbnails(moment)"
-                :key="image.blobId"
-                :src="fileUrl(image.blobId)"
-                alt=""
-                loading="lazy"
-                class="h-8 w-8 rounded-lg border-2 border-white bg-gray-100 object-cover"
-              />
-            </div>
-            <VTag v-for="item in moment.tags?.slice(0, 3)" :key="item">{{ item }}</VTag>
-            <span v-if="moodOf(moment.mood)" class="flex items-center gap-1 text-xs text-gray-500">
+              <span v-if="moment.appends?.length" class="ui-chip">
+                {{ moment.appends.length }} 追记
+              </span>
+              <span class="flex-1" />
               <span
-                class="h-2 w-2 rounded-full"
-                :style="{ backgroundColor: moodOf(moment.mood)?.color }"
-              />
-              {{ moodOf(moment.mood)?.label }}
-            </span>
-            <span class="text-xs text-gray-500">{{ happenedLabel(moment) }}</span>
-          </VSpace>
-        </template>
-        <template #dropdownItems>
-          <VDropdownItem @click="detailId = moment.id ?? ''">查看详情</VDropdownItem>
-          <StRowActions @edit="openEdit(moment)" @delete="onDelete(moment)" />
-        </template>
-      </VEntity>
-    </StListCard>
+                v-if="moodOf(moment.mood)"
+                class="flex items-center gap-1.5 text-[11px] text-gray-500"
+              >
+                <span
+                  class="h-2 w-2 rounded-full"
+                  :style="{ backgroundColor: moodOf(moment.mood)?.color }"
+                />
+                {{ moodOf(moment.mood)?.label }}
+              </span>
+            </header>
+
+            <p
+              class="mt-2.5 line-clamp-4 whitespace-pre-wrap break-all text-[13px] leading-6 text-gray-700"
+            >
+              {{ moment.body }}
+            </p>
+
+            <div v-if="images(moment).length" class="mt-3 flex flex-wrap gap-2">
+              <button
+                v-for="(image, index) in images(moment).slice(0, 6)"
+                :key="image.blobId"
+                type="button"
+                class="relative h-[72px] w-[72px] overflow-hidden rounded-[10px] bg-gray-50"
+                @click="detailId = moment.id ?? ''"
+              >
+                <img
+                  :src="fileUrl(image.blobId)"
+                  alt=""
+                  loading="lazy"
+                  class="h-full w-full object-cover"
+                />
+                <span
+                  v-if="images(moment).length > 6 && index === 5"
+                  class="absolute inset-0 flex items-center justify-center bg-gray-900/50 text-xs font-medium text-white"
+                >
+                  +{{ images(moment).length - 5 }}
+                </span>
+              </button>
+            </div>
+
+            <footer class="mt-auto flex items-center gap-1.5 pt-3">
+              <span v-for="item in moment.tags?.slice(0, 3)" :key="item" class="ui-chip">
+                #{{ item }}
+              </span>
+              <span class="flex-1" />
+              <div
+                class="flex items-center gap-3 text-[11px] text-gray-400 opacity-0 transition-opacity group-hover:opacity-100"
+              >
+                <button
+                  type="button"
+                  class="hover:text-gray-900"
+                  @click="detailId = moment.id ?? ''"
+                >
+                  详情
+                </button>
+                <button type="button" class="hover:text-gray-900" @click="openEdit(moment)">
+                  编辑
+                </button>
+                <button type="button" class="hover:text-red-500" @click="onDelete(moment)">
+                  删除
+                </button>
+              </div>
+            </footer>
+          </article>
+        </div>
+      </section>
+
+      <div v-if="total > pageSize" class="flex justify-center pt-1">
+        <VPagination
+          :page="page"
+          :size="pageSize"
+          :total="total"
+          :size-options="[10, 20, 50]"
+          @change="
+            (value: { page: number; size: number }) => {
+              page = value.page
+              pageSize = value.size
+            }
+          "
+        />
+      </div>
+    </template>
   </div>
 
   <MomentEditingModal

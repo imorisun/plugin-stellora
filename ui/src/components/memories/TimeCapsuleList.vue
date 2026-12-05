@@ -1,17 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { VButton, VEntity, VEntityField, VSpace, VStatusDot, VTag } from '@halo-dev/components'
-import RiAddLine from '~icons/ri/add-line'
+import { VAlert, VButton, VPagination } from '@halo-dev/components'
+import RiLock2Line from '~icons/ri/lock-2-line'
+import RiMailOpenLine from '~icons/ri/mail-open-line'
 import { stelloraApi } from '@/api/client'
 import type { TimeCapsule } from '@/api/types'
 import TimeCapsuleModal from '@/components/modals/TimeCapsuleModal.vue'
-import StListCard from '@/components/StListCard.vue'
-import StSyncHint from '@/components/StSyncHint.vue'
 import { useAction } from '@/composables/useAction'
 import { usePagedList } from '@/composables/usePagedList'
-import { dayLabel, moodOf } from '@/utils/format'
-
-const props = defineProps<{ configured: boolean }>()
+import { dayLabel, moodOf, shortDate, weekdayName } from '@/utils/format'
 
 const { submitting, run } = useAction()
 const { items, total, page, pageSize, loading, error, fetchList } = usePagedList<TimeCapsule>(
@@ -21,6 +18,10 @@ const { items, total, page, pageSize, loading, error, fetchList } = usePagedList
 onMounted(fetchList)
 
 const modalVisible = ref(false)
+
+function openCreate() {
+  modalVisible.value = true
+}
 
 async function onSubmit(data: Record<string, unknown>) {
   const success = await run(
@@ -33,79 +34,110 @@ async function onSubmit(data: Record<string, unknown>) {
   }
 }
 
+function onPageChange({ page: nextPage, size }: { page: number; size: number }) {
+  page.value = nextPage
+  pageSize.value = size
+  fetchList()
+}
+
 /** sealed 未到期、ready 已到期未开启、opened 已开启。 */
-function stateOf(capsule: TimeCapsule): { state: 'success' | 'warning' | 'default'; text: string } {
+function stateOf(capsule: TimeCapsule): { label: string; chip: string } {
   switch (capsule.state) {
     case 'opened':
-      return { state: 'success', text: '已开启' }
+      return { label: '已开启', chip: 'ui-chip--accent' }
     case 'ready':
-      return { state: 'warning', text: '可以开启' }
+      return { label: '可以开启', chip: 'ui-chip--warn' }
     default:
-      return { state: 'default', text: '未到期' }
+      return { label: '未到期', chip: '' }
   }
 }
+
+defineExpose({ openCreate })
 </script>
 
 <template>
   <div class="flex flex-col gap-4">
-    <StSyncHint class="mb-0">
-      未到开启时间的胶囊只显示开启日期，内容需要到期后在 Stellora App 中开启查看。
-    </StSyncHint>
-    <StListCard
-      v-model:page="page"
-      v-model:page-size="pageSize"
-      :loading="loading"
-      :error="error"
-      :total="total"
-      empty-title="还没有时光胶囊"
-      empty-message="写一封给未来的信，在指定的日子开启"
-      @refresh="fetchList"
-    >
-      <template #filters>
-        <VButton v-if="props.configured" size="sm" type="secondary" @click="modalVisible = true">
-          <template #icon>
-            <RiAddLine />
-          </template>
-          新建
-        </VButton>
+    <VAlert v-if="error" type="error" title="时光胶囊加载失败" :description="error">
+      <template #actions>
+        <VButton size="sm" @click="fetchList">重试</VButton>
       </template>
-      <template #empty-actions>
-        <VButton v-if="props.configured" type="secondary" @click="modalVisible = true"
-          >新建胶囊</VButton
-        >
-      </template>
+    </VAlert>
 
-      <VEntity v-for="(item, index) in items" :key="item.id ?? item.open_at ?? index">
-        <template #start>
-          <VEntityField
-            :title="item.content ?? '内容将在开启日到来后显示'"
-            :description="item.state === 'sealed' ? undefined : undefined"
-          />
-        </template>
-        <template #end>
-          <VSpace>
-            <VTag v-if="item.open_at">开启日 {{ item.open_at }}</VTag>
-            <span v-if="item.state !== 'opened' && item.open_at" class="text-xs text-gray-500">
-              {{ dayLabel(item.open_at) }}
+    <div v-if="loading" class="ui-card">
+      <div class="ui-empty">正在加载…</div>
+    </div>
+
+    <div v-else-if="!items.length" class="ui-card">
+      <div class="flex flex-col items-center gap-3 px-6 py-16">
+        <span class="text-[13px] text-gray-400">还没有时光胶囊</span>
+        <VButton type="secondary" @click="openCreate">新建胶囊</VButton>
+      </div>
+    </div>
+
+    <template v-else>
+      <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <article
+          v-for="(item, index) in items"
+          :key="item.id ?? item.open_at ?? index"
+          class="ui-card px-[18px] py-4"
+        >
+          <header class="flex items-center gap-2">
+            <RiLock2Line v-if="item.state === 'sealed'" class="text-gray-300" />
+            <RiMailOpenLine v-else class="text-gray-400" />
+            <span class="text-[13px] font-medium text-gray-900">
+              开启日 {{ shortDate(item.open_at) }}
             </span>
-            <span v-if="moodOf(item.mood)" class="flex items-center gap-1 text-xs text-gray-500">
+            <span class="text-xs text-gray-400">{{ weekdayName(item.open_at) }}</span>
+            <span class="flex-1" />
+            <span class="ui-chip" :class="stateOf(item).chip">{{ stateOf(item).label }}</span>
+          </header>
+
+          <p
+            v-if="item.state !== 'sealed' && item.content"
+            class="mt-2.5 line-clamp-6 whitespace-pre-wrap break-all text-[13px] leading-6 text-gray-700"
+          >
+            {{ item.content }}
+          </p>
+          <p v-else class="mt-2.5 text-[13px] leading-6 text-gray-400">
+            内容将在开启日到来后显示，需要到 Stellora App 中开启。
+          </p>
+
+          <footer class="mt-3 flex items-center gap-2">
+            <span v-if="moodOf(item.mood)" class="flex items-center gap-1.5 text-[11px] text-gray-500">
               <span
                 class="h-2 w-2 rounded-full"
                 :style="{ backgroundColor: moodOf(item.mood)?.color }"
               />
               {{ moodOf(item.mood)?.label }}
             </span>
-            <VStatusDot :state="stateOf(item).state" :text="stateOf(item).text" />
-          </VSpace>
-        </template>
-      </VEntity>
-    </StListCard>
-  </div>
+            <span class="flex-1" />
+            <span class="text-[11px] text-gray-400">
+              <template v-if="item.state === 'opened'">
+                已于 {{ shortDate(item.opened_at) }} 开启
+              </template>
+              <template v-else>{{ dayLabel(item.open_at) }}</template>
+            </span>
+          </footer>
+        </article>
+      </div>
 
-  <TimeCapsuleModal
-    v-if="modalVisible"
-    :submitting="submitting"
-    @close="modalVisible = false"
-    @submit="onSubmit"
-  />
+      <div v-if="total > pageSize" class="flex items-center justify-between px-1">
+        <span class="text-xs text-gray-400">共 <span class="ui-num">{{ total }}</span> 封</span>
+        <VPagination
+          :page="page"
+          :size="pageSize"
+          :total="total"
+          :size-options="[10, 20, 50, 100]"
+          @change="onPageChange"
+        />
+      </div>
+    </template>
+
+    <TimeCapsuleModal
+      v-if="modalVisible"
+      :submitting="submitting"
+      @close="modalVisible = false"
+      @submit="onSubmit"
+    />
+  </div>
 </template>

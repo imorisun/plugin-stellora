@@ -1,30 +1,30 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { VButton, VEntity, VEntityField, VSpace, VTag } from '@halo-dev/components'
-import RiAddLine from '~icons/ri/add-line'
+import { VAlert, VButton, VPagination } from '@halo-dev/components'
 import { stelloraApi } from '@/api/client'
 import type { DailyAnswer } from '@/api/types'
 import DailyAnswerModal from '@/components/modals/DailyAnswerModal.vue'
-import StListCard from '@/components/StListCard.vue'
-import StMonthFilter from '@/components/StMonthFilter.vue'
-import StSyncHint from '@/components/StSyncHint.vue'
 import { useAction } from '@/composables/useAction'
 import { usePagedList } from '@/composables/usePagedList'
+import { dayGroupLabel, shortDate } from '@/utils/format'
 
-const props = defineProps<{ configured: boolean }>()
+const props = defineProps<{ month?: string }>()
 
-const month = ref('')
 const { submitting, run } = useAction()
 
 const { items, total, page, pageSize, loading, error, fetchList, reload } =
   usePagedList<DailyAnswer>((params) =>
-    stelloraApi.dailyAnswers.list({ ...params, month: month.value }),
+    stelloraApi.dailyAnswers.list({ ...params, month: props.month ?? '' }),
   )
 
 onMounted(fetchList)
-watch(month, reload)
+watch(() => props.month, reload)
 
 const modalVisible = ref(false)
+
+function openCreate() {
+  modalVisible.value = true
+}
 
 async function onSubmit(data: Record<string, unknown>) {
   const success = await run(() => stelloraApi.dailyAnswers.create(data))
@@ -33,55 +33,75 @@ async function onSubmit(data: Record<string, unknown>) {
     await fetchList()
   }
 }
+
+function onPageChange({ page: nextPage, size }: { page: number; size: number }) {
+  page.value = nextPage
+  pageSize.value = size
+  fetchList()
+}
+
+defineExpose({ openCreate })
 </script>
 
 <template>
   <div class="flex flex-col gap-4">
-    <StSyncHint class="mb-0">
-      每日一问的题目由 Stellora App 提供，这里只能补写或提交回答，回答会进入同步队列。
-    </StSyncHint>
-    <StListCard
-      v-model:page="page"
-      v-model:page-size="pageSize"
-      :loading="loading"
-      :error="error"
-      :total="total"
-      empty-title="本月还没有回答"
-      empty-message="回答当天的问题，留住一天里的小发现"
-      @refresh="fetchList"
-    >
-      <template #filters>
-        <StMonthFilter v-model="month" />
-        <VButton v-if="props.configured" size="sm" type="secondary" @click="modalVisible = true">
-          <template #icon>
-            <RiAddLine />
-          </template>
-          写下回答
-        </VButton>
+    <VAlert v-if="error" type="error" title="回答加载失败" :description="error">
+      <template #actions>
+        <VButton size="sm" @click="fetchList">重试</VButton>
       </template>
-      <template #empty-actions>
-        <VButton v-if="props.configured" type="secondary" @click="modalVisible = true"
-          >写下回答</VButton
-        >
-      </template>
+    </VAlert>
 
-      <VEntity v-for="(item, index) in items" :key="item.id ?? item.day ?? index">
-        <template #start>
-          <VEntityField :title="item.answer" :description="item.question || undefined" />
-        </template>
-        <template #end>
-          <VSpace>
-            <VTag v-if="item.day">{{ item.day }}</VTag>
-          </VSpace>
-        </template>
-      </VEntity>
-    </StListCard>
+    <div v-if="loading" class="ui-card">
+      <div class="ui-empty">正在加载…</div>
+    </div>
+
+    <div v-else-if="!items.length" class="ui-card">
+      <div class="flex flex-col items-center gap-3 px-6 py-16">
+        <span class="text-[13px] text-gray-400">{{ props.month || '本月' }}还没有回答</span>
+        <VButton type="secondary" @click="openCreate">写下回答</VButton>
+      </div>
+    </div>
+
+    <template v-else>
+      <article
+        v-for="(item, index) in items"
+        :key="item.id ?? item.day ?? index"
+        class="ui-card px-[18px] py-4"
+      >
+        <header class="flex items-center gap-2">
+          <span class="text-[13px] font-medium text-gray-900">{{ dayGroupLabel(item.day) }}</span>
+          <span class="text-xs text-gray-400">{{ shortDate(item.day) }}</span>
+          <span class="flex-1" />
+          <span v-if="item.updated_at && item.created_at !== item.updated_at" class="ui-chip">
+            已修改
+          </span>
+        </header>
+
+        <p v-if="item.question" class="mt-2 text-xs leading-5 text-gray-400">
+          {{ item.question }}
+        </p>
+        <p class="mt-1 whitespace-pre-wrap break-all text-[13px] leading-6 text-gray-700">
+          {{ item.answer || '（空回答）' }}
+        </p>
+      </article>
+
+      <div v-if="total > pageSize" class="flex items-center justify-between px-1">
+        <span class="text-xs text-gray-400">共 <span class="ui-num">{{ total }}</span> 条回答</span>
+        <VPagination
+          :page="page"
+          :size="pageSize"
+          :total="total"
+          :size-options="[10, 20, 50, 100]"
+          @change="onPageChange"
+        />
+      </div>
+    </template>
+
+    <DailyAnswerModal
+      v-if="modalVisible"
+      :submitting="submitting"
+      @close="modalVisible = false"
+      @submit="onSubmit"
+    />
   </div>
-
-  <DailyAnswerModal
-    v-if="modalVisible"
-    :submitting="submitting"
-    @close="modalVisible = false"
-    @submit="onSubmit"
-  />
 </template>

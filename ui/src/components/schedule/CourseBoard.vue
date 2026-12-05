@@ -1,25 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import {
-  VAlert,
-  VButton,
-  VCard,
-  VEntity,
-  VEntityContainer,
-  VEntityField,
-  VSpace,
-  VTag,
-} from '@halo-dev/components'
-import RiAddLine from '~icons/ri/add-line'
+import { VAlert, VButton } from '@halo-dev/components'
+import RiDeleteBinLine from '~icons/ri/delete-bin-line'
+import RiPencilLine from '~icons/ri/pencil-line'
 import { stelloraApi } from '@/api/client'
 import type { Course, SchedulePeriod, Schedules } from '@/api/types'
 import CourseEditingModal from '@/components/modals/CourseEditingModal.vue'
-import StRowActions from '@/components/StRowActions.vue'
-import StSyncHint from '@/components/StSyncHint.vue'
 import { confirmDelete, useAction } from '@/composables/useAction'
 import { courseColor, errorMessage, WEEK_MODE_LABELS, WEEKDAY_OPTIONS } from '@/utils/format'
-
-const props = defineProps<{ configured: boolean }>()
 
 /** 今天是周几（1 = 周一），用于在周视图中高亮当天的列。 */
 const todayWeekday = new Date().getDay() || 7
@@ -113,13 +101,13 @@ const listGroups = computed(() =>
   })).filter((group) => group.courses.length > 0),
 )
 
-const weekModeOptions = [
+const weekModeOptions: { id: WeekFilter; label: string }[] = [
   { id: 'all', label: '全部周次' },
   { id: 'odd', label: '单周' },
   { id: 'even', label: '双周' },
 ]
 
-const viewOptions = [
+const viewOptions: { id: ViewMode; label: string }[] = [
   { id: 'grid', label: '周视图' },
   { id: 'list', label: '列表' },
 ]
@@ -130,9 +118,8 @@ function blockStyle(course: Course) {
   const end = Math.max(start, course.end_period ?? start)
   return {
     gridRow: `${start} / ${end + 1}`,
-    backgroundColor: `${color}1a`,
+    backgroundColor: `${color}14`,
     borderLeftColor: color,
-    color: `${color}cc`,
   }
 }
 
@@ -180,74 +167,65 @@ function onDelete(course: Course) {
     await load()
   })
 }
+
+defineExpose({ openCreate })
 </script>
 
 <template>
   <div class="flex flex-col gap-4">
-    <StSyncHint class="mb-0" />
-
     <VAlert v-if="error" type="error" title="课表加载失败" :description="error">
       <template #actions>
         <VButton size="sm" @click="load">重试</VButton>
       </template>
     </VAlert>
 
-    <template v-else>
-      <VCard :body-class="['!p-4']">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <VSpace>
-            <VButton
-              v-for="option in weekModeOptions"
-              :key="option.id"
-              size="sm"
-              :type="weekFilter === option.id ? 'secondary' : 'default'"
-              @click="weekFilter = option.id as WeekFilter"
-            >
-              {{ option.label }}
-            </VButton>
-          </VSpace>
-          <VSpace>
-            <VButton
-              v-for="option in viewOptions"
-              :key="option.id"
-              size="sm"
-              :type="view === option.id ? 'secondary' : 'default'"
-              @click="view = option.id as ViewMode"
-            >
-              {{ option.label }}
-            </VButton>
-            <VButton v-if="props.configured" size="sm" type="secondary" @click="openCreate()">
-              <template #icon>
-                <RiAddLine />
-              </template>
-              新建课程
-            </VButton>
-          </VSpace>
+    <div v-else-if="loading" class="ui-card">
+      <div class="ui-empty">正在加载课表…</div>
+    </div>
+
+    <div v-else-if="!courses.length" class="ui-card">
+      <div class="flex flex-col items-center gap-3 px-6 py-16">
+        <span class="text-[13px] text-gray-400">暂无课程，可在 App 中同步或在这里新建</span>
+        <VButton type="secondary" @click="openCreate">新建课程</VButton>
+      </div>
+    </div>
+
+    <section v-else class="ui-card">
+      <header class="ui-subhd !min-h-[52px]">
+        <span class="text-[13px] font-medium text-gray-900">课程表</span>
+        <span class="text-xs text-gray-400">{{ visibleCourses.length }} 门课</span>
+        <span class="flex-1" />
+        <div class="ui-seg">
+          <button
+            v-for="option in weekModeOptions"
+            :key="option.id"
+            type="button"
+            class="ui-seg__item"
+            :class="{ 'ui-seg__item--active': weekFilter === option.id }"
+            @click="weekFilter = option.id"
+          >
+            {{ option.label }}
+          </button>
         </div>
-      </VCard>
-
-      <div v-if="loading" class="py-10 text-center text-sm text-gray-500">正在加载课表…</div>
-
-      <template v-else-if="!courses.length">
-        <VCard>
-          <div class="flex flex-col items-center gap-3 py-12 text-center">
-            <div class="text-sm text-gray-500">
-              暂无课程<template v-if="weekFilter !== 'all'"
-                >（当前筛选：{{ WEEK_MODE_LABELS[weekFilter] }}）</template
-              >
-            </div>
-            <VButton v-if="props.configured" type="secondary" @click="openCreate()"
-              >新建课程</VButton
-            >
-          </div>
-        </VCard>
-      </template>
+        <div class="ui-seg">
+          <button
+            v-for="option in viewOptions"
+            :key="option.id"
+            type="button"
+            class="ui-seg__item"
+            :class="{ 'ui-seg__item--active': view === option.id }"
+            @click="view = option.id"
+          >
+            {{ option.label }}
+          </button>
+        </div>
+      </header>
 
       <!-- 周视图：按星期分列，按节次分行 -->
-      <VCard v-else-if="view === 'grid'" :body-class="['!p-0 overflow-x-auto']">
-        <div class="min-w-[720px]">
+      <div v-if="view === 'grid'" class="overflow-x-auto">
+        <div class="min-w-[760px]">
           <div
-            class="grid border-b border-gray-100 bg-gray-50 text-xs font-medium text-gray-600"
+            class="grid border-b border-[var(--ui-line-soft)] bg-[#fbfbfc] text-[11px] font-medium text-gray-500"
             :style="{ gridTemplateColumns: `64px repeat(${weekdays.length}, minmax(0, 1fr))` }"
           >
             <div class="py-2 text-center">节次</div>
@@ -255,9 +233,12 @@ function onDelete(course: Course) {
               v-for="day in weekdays"
               :key="day.value"
               class="py-2 text-center"
-              :class="day.value === todayWeekday ? 'text-secondary' : ''"
+              :class="day.value === todayWeekday ? 'text-[13px] font-semibold text-gray-900' : ''"
             >
               {{ day.label }}
+              <span v-if="day.value === todayWeekday" class="ml-1 text-[10px] text-gray-400">
+                今天
+              </span>
             </div>
           </div>
 
@@ -265,17 +246,14 @@ function onDelete(course: Course) {
             class="grid"
             :style="{ gridTemplateColumns: `64px repeat(${weekdays.length}, minmax(0, 1fr))` }"
           >
-            <div
-              class="grid gap-1 py-1"
-              :style="{ gridTemplateRows: `repeat(${periodCount}, 64px)` }"
-            >
+            <div class="grid gap-1 py-1" :style="{ gridTemplateRows: `repeat(${periodCount}, 62px)` }">
               <div
                 v-for="index in periodCount"
                 :key="index"
-                class="flex flex-col items-center justify-center text-xs text-gray-500"
+                class="flex flex-col items-center justify-center"
               >
-                <span>{{ index }}</span>
-                <span v-if="periodLabel(index)" class="text-[10px] leading-tight text-gray-400">
+                <span class="ui-num text-xs text-gray-500">{{ index }}</span>
+                <span v-if="periodLabel(index)" class="ui-num text-[10px] text-gray-400">
                   {{ periodLabel(index) }}
                 </span>
               </div>
@@ -283,25 +261,25 @@ function onDelete(course: Course) {
             <div
               v-for="day in weekdays"
               :key="day.value"
-              class="grid gap-1 border-l border-gray-100 p-1"
-              :style="{ gridTemplateRows: `repeat(${periodCount}, 64px)` }"
+              class="grid gap-1 border-l border-[var(--ui-line-soft)] p-1"
+              :style="{ gridTemplateRows: `repeat(${periodCount}, 62px)` }"
             >
               <button
                 v-for="course in coursesOfDay(day.value)"
                 :key="course.id ?? course.name"
                 type="button"
-                class="flex min-h-0 flex-col justify-center overflow-hidden rounded-md border-l-[3px] px-2 py-1 text-left transition-opacity hover:opacity-80"
+                class="flex min-h-0 flex-col justify-center gap-0.5 overflow-hidden rounded-[10px] border-l-[3px] px-2.5 py-1.5 text-left transition-opacity hover:opacity-75"
                 :style="blockStyle(course)"
-                :title="
-                  [course.name, course.location, courseTime(course)].filter(Boolean).join(' · ')
-                "
+                :title="[course.name, course.location, courseTime(course)].filter(Boolean).join(' · ')"
                 @click="course.id ? openEdit(course) : undefined"
               >
-                <span class="truncate text-sm font-semibold text-gray-900">{{ course.name }}</span>
-                <span v-if="course.location" class="truncate text-xs text-gray-600">
+                <span class="truncate text-[12.5px] font-semibold text-gray-900">
+                  {{ course.name }}
+                </span>
+                <span v-if="course.location" class="truncate text-[11px] text-gray-500">
                   {{ course.location }}
                 </span>
-                <span class="truncate text-[10px] text-gray-500">
+                <span class="ui-num truncate text-[10px] text-gray-400">
                   {{ courseTime(course) }}
                   <template v-if="course.week_mode && course.week_mode !== 'all'">
                     · {{ weekModeText(course) }}
@@ -311,52 +289,62 @@ function onDelete(course: Course) {
             </div>
           </div>
         </div>
-      </VCard>
+      </div>
 
       <!-- 列表视图：按星期分组 -->
-      <VCard v-else :body-class="['!p-0']">
-        <template v-if="listGroups.length">
-          <VEntityContainer v-for="group in listGroups" :key="group.value">
-            <div class="bg-gray-50 px-4 py-2 text-xs font-medium text-gray-500 sm:px-5">
-              {{ group.label }}
-            </div>
-            <VEntity v-for="course in group.courses" :key="course.id ?? course.name">
-              <template #start>
-                <VEntityField :title="course.name" :description="course.note || undefined">
-                  <template #title>
-                    <span class="flex items-center gap-2">
-                      <span
-                        class="h-2.5 w-2.5 rounded-full"
-                        :style="{ backgroundColor: courseColor(course.color_index) }"
-                      />
-                      {{ course.name }}
-                    </span>
-                  </template>
-                </VEntityField>
-              </template>
-              <template #end>
-                <VSpace>
-                  <span class="text-xs text-gray-500"
-                    >第 {{ course.start_period }}–{{ course.end_period }} 节</span
+      <div v-else>
+        <div v-if="listGroups.length">
+          <div v-for="group in listGroups" :key="group.value">
+            <header class="ui-subhd">
+              <span class="text-[12px] font-medium text-gray-700">{{ group.label }}</span>
+              <span class="text-xs text-gray-400">{{ group.courses.length }} 门</span>
+            </header>
+            <div v-for="course in group.courses" :key="course.id ?? course.name" class="ui-row">
+              <span
+                class="h-6 w-1 flex-none rounded-full"
+                :style="{ backgroundColor: courseColor(course.color_index) }"
+              />
+              <div class="ui-row__main">
+                <div class="flex min-w-0 items-center gap-2">
+                  <span class="ui-row__title">{{ course.name }}</span>
+                  <span
+                    v-if="course.week_mode && course.week_mode !== 'all'"
+                    class="ui-chip"
                   >
-                  <span class="text-xs text-gray-500">{{ courseTime(course) }}</span>
-                  <span v-if="course.location" class="text-xs text-gray-500">{{
-                    course.location
-                  }}</span>
-                  <VTag v-if="course.week_mode && course.week_mode !== 'all'" theme="secondary">
                     {{ weekModeText(course) }}
-                  </VTag>
-                </VSpace>
-              </template>
-              <template #dropdownItems>
-                <StRowActions @edit="openEdit(course)" @delete="onDelete(course)" />
-              </template>
-            </VEntity>
-          </VEntityContainer>
-        </template>
-        <div v-else class="py-10 text-center text-sm text-gray-500">当前筛选条件下没有课程</div>
-      </VCard>
-    </template>
+                  </span>
+                </div>
+                <div class="ui-row__desc">
+                  {{ course.note || course.location || '未填写地点' }}
+                </div>
+              </div>
+
+              <span class="ui-num flex-none text-xs text-gray-500">
+                第 {{ course.start_period }}–{{ course.end_period }} 节
+              </span>
+              <span class="ui-num w-20 flex-none text-right text-xs text-gray-400">
+                {{ courseTime(course) }}
+              </span>
+
+              <div class="ui-row__actions">
+                <button type="button" class="ui-icon-btn" title="编辑" @click="openEdit(course)">
+                  <RiPencilLine />
+                </button>
+                <button
+                  type="button"
+                  class="ui-icon-btn hover:!text-[#e5484d]"
+                  title="删除"
+                  @click="onDelete(course)"
+                >
+                  <RiDeleteBinLine />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div v-else class="ui-empty">当前筛选条件下没有课程</div>
+      </div>
+    </section>
 
     <CourseEditingModal
       v-if="editingVisible"

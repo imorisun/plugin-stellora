@@ -35,7 +35,7 @@ const stats = [
   { key: 'completed_todos', label: '完成待办' },
 ] as const
 
-const moodOrder: Mood[] = ['great', 'good', 'okay', 'bad', 'awful']
+const moodOrder: Mood[] = ['awful', 'bad', 'okay', 'good', 'great']
 </script>
 
 <template>
@@ -53,15 +53,21 @@ const moodOrder: Mood[] = ['great', 'good', 'okay', 'bad', 'awful']
       />
       <template v-else-if="receipt">
         <div class="grid grid-cols-3 gap-2">
-          <div v-for="stat in stats" :key="stat.key" class="rounded-lg bg-gray-50 py-2 text-center">
-            <div class="text-lg font-semibold text-gray-900">{{ receipt[stat.key] }}</div>
-            <div class="text-xs text-gray-500">{{ stat.label }}</div>
+          <div
+            v-for="stat in stats"
+            :key="stat.key"
+            class="rounded-[10px] bg-[#fafafb] py-2.5 text-center"
+          >
+            <div class="ui-num text-[22px] font-semibold leading-7 text-gray-900">
+              {{ receipt[stat.key] }}
+            </div>
+            <div class="text-[11px] text-gray-400">{{ stat.label }}</div>
           </div>
         </div>
         <div class="flex flex-1 items-end justify-between gap-3">
           <div>
-            <div class="text-xs text-gray-500">本月支出</div>
-            <div class="text-xl font-semibold text-gray-900">
+            <div class="text-[11px] text-gray-400">本月支出</div>
+            <div class="ui-num text-[17px] font-semibold leading-6 text-gray-900">
               {{ formatMoney(receipt.spending) }}
             </div>
           </div>
